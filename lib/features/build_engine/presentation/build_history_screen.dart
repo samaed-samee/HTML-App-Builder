@@ -92,7 +92,11 @@ class BuildHistoryScreen extends ConsumerWidget {
         return;
       }
 
-      final fileName = p.basename(build.outputPath);
+      final base = p.basenameWithoutExtension(build.outputPath);
+      final ext = p.extension(build.outputPath);
+      // Clean up internal timestamp e.g. Truth_or_Dare_v1.0.0_1730500000 -> Truth_or_Dare_v1.0.0
+      final cleanBase = base.replaceAll(RegExp(r'_\d{10,}$'), '');
+      final fileName = '$cleanBase$ext';
       String? savedPath;
 
       if (Platform.isAndroid) {
@@ -197,38 +201,62 @@ class BuildHistoryScreen extends ConsumerWidget {
       backgroundColor: AppTheme.surfaceBg(context),
       appBar: AppBar(
         title: const Text('Build History & Artifacts'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh Builds',
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              ref.invalidate(allBuildsProvider);
+              ref.invalidate(lastBuildRecordProvider);
+            },
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-      body: buildsAsync.when(
-        data: (builds) {
-          if (builds.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.history_outlined, size: 54, color: AppTheme.textMuted(context)),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'No builds performed yet',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(allBuildsProvider);
+          ref.invalidate(lastBuildRecordProvider);
+          await ref.read(allBuildsProvider.future);
+        },
+        child: buildsAsync.when(
+          data: (builds) {
+            if (builds.isEmpty) {
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  SizedBox(height: MediaQuery.of(context).size.height * 0.25),
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.history_outlined, size: 54, color: AppTheme.textMuted(context)),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'No builds performed yet',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Compiled APK and AAB packages will appear here with direct download, share, and installation options.',
+                            style: TextStyle(color: AppTheme.textMuted(context), fontSize: 13),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Compiled APK and AAB packages will appear here with direct download, share, and installation options.',
-                      style: TextStyle(color: AppTheme.textMuted(context), fontSize: 13),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
+                  ),
+                ],
+              );
+            }
 
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
-            itemCount: builds.length,
-            itemBuilder: (context, idx) {
+            return ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+              itemCount: builds.length,
+              itemBuilder: (context, idx) {
               final build = builds[idx];
               final isSuccess = build.status == 'success';
 
@@ -343,6 +371,7 @@ class BuildHistoryScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, _) => Center(child: Text('Error: $err')),
       ),
-    );
-  }
+    ),
+  );
+}
 }

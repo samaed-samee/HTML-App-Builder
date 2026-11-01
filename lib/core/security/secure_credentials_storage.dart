@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../config/ai_config.dart';
 
@@ -75,10 +76,15 @@ class SecureCredentialsStorage {
     return _inMemoryFallback[key];
   }
 
+  static bool get isMobileDevice => Platform.isAndroid || Platform.isIOS;
+
   /// General-purpose persistent value reader with in-memory fallback.
   Future<String?> readValue(String key) async {
+    if (!isMobileDevice) {
+      return _inMemoryFallback[key];
+    }
     try {
-      final val = await _storage.read(key: key).timeout(const Duration(milliseconds: 100));
+      final val = await _storage.read(key: key).timeout(const Duration(seconds: 4));
       if (val != null) return val;
     } catch (_) {}
     return _inMemoryFallback[key];
@@ -87,8 +93,11 @@ class SecureCredentialsStorage {
   /// General-purpose persistent value writer with in-memory fallback.
   Future<void> writeValue(String key, String value) async {
     _inMemoryFallback[key] = value;
+    if (!isMobileDevice) {
+      return;
+    }
     try {
-      await _storage.write(key: key, value: value).timeout(const Duration(milliseconds: 100));
+      await _storage.write(key: key, value: value).timeout(const Duration(seconds: 4));
     } catch (_) {}
   }
 }

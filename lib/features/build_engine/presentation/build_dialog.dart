@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 import '../../../core/config/app_theme.dart';
 import '../../../models/project.dart';
@@ -186,6 +188,10 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                 _isBuilding = false;
                 if (!event.isError) {
                   _buildSuccess = true;
+                  // Invalidate Riverpod build providers immediately so Builds tab updates live!
+                  ref.invalidate(allBuildsProvider);
+                  ref.invalidate(lastBuildRecordProvider);
+
                   if (_finalOutputPath == null) {
                     final match = RegExp(r'at:\s*(.*)').firstMatch(event.message);
                     if (match != null) {
@@ -272,6 +278,57 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
       }
     } finally {
       if (mounted) setState(() => _isInstalling = false);
+    }
+  }
+
+  Future<void> _downloadApk() async {
+    if (_finalOutputPath == null || !File(_finalOutputPath!).existsSync()) {
+      AppToast.show(context, 'Artifact file not found on disk.', isError: true);
+      return;
+    }
+
+    try {
+      final sourceFile = File(_finalOutputPath!);
+      final rawExt = p.extension(_finalOutputPath!);
+      final safeAppName = (widget.project.name.isNotEmpty ? widget.project.name : 'App')
+          .replaceAll(RegExp(r'[^\w\s\.-]'), '')
+          .replaceAll(' ', '_');
+      final targetFileName = '${safeAppName}_v${widget.project.versionName}$rawExt';
+      String? savedPath;
+
+      if (Platform.isAndroid) {
+        final downloadsDir = Directory('/storage/emulated/0/Download');
+        if (await downloadsDir.exists()) {
+          final targetFile = File(p.join(downloadsDir.path, targetFileName));
+          await sourceFile.copy(targetFile.path);
+          savedPath = targetFile.path;
+        }
+      }
+
+      if (savedPath == null) {
+        final targetPath = await FilePicker.platform.saveFile(
+          dialogTitle: 'Save APK to Downloads',
+          fileName: targetFileName,
+          type: FileType.custom,
+          allowedExtensions: ['apk', 'aab'],
+        );
+        if (targetPath != null) {
+          await sourceFile.copy(targetPath);
+          savedPath = targetPath;
+        }
+      }
+
+      if (savedPath != null && mounted) {
+        AppToast.show(
+          context,
+          'Saved to Downloads: ${p.basename(savedPath)}',
+          icon: Icons.download_done,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.show(context, 'Failed to save to Downloads: $e', isError: true);
+      }
     }
   }
 
@@ -539,27 +596,34 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.vpn_key, color: AppTheme.primarySky, size: 20),
-                            const SizedBox(width: 10),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _selectedSigningProfile != null
-                                      ? _selectedSigningProfile!.profileName
-                                      : 'Standard Release Key (Default)',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Icon(Icons.vpn_key, color: AppTheme.primarySky, size: 20),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _selectedSigningProfile != null
+                                          ? _selectedSigningProfile!.profileName
+                                          : 'Standard Release Key (Default)',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      'Alias: ${_selectedSigningProfile?.keyAlias ?? "release"}',
+                                      style: const TextStyle(fontSize: 11, color: AppTheme.mutedText),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
                                 ),
-                                Text(
-                                  'Alias: ${_selectedSigningProfile?.keyAlias ?? "release"}',
-                                  style: const TextStyle(fontSize: 11, color: AppTheme.mutedText),
-                                ),
-                              ],
-                            ),
-                          ],
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         OutlinedButton(
                           onPressed: _chooseKeystore,
                           style: OutlinedButton.styleFrom(
@@ -630,10 +694,14 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
                             Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   _validationReport!.isValid
@@ -659,9 +727,20 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                                 ),
                               ],
                             ),
-                            Text(
-                              _validationReport!.summaryText,
-                              style: const TextStyle(fontSize: 11, color: AppTheme.mutedText),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: (_validationReport!.isValid ? AppTheme.success : AppTheme.warning).withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                _validationReport!.summaryText,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: _validationReport!.isValid ? AppTheme.success : AppTheme.warning,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -735,6 +814,11 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                           label: const Text('Start Local Build'),
                         ),
                       if (_buildSuccess) ...[
+                        OutlinedButton.icon(
+                          onPressed: _downloadApk,
+                          icon: const Icon(Icons.download, size: 16),
+                          label: const Text('Download APK'),
+                        ),
                         OutlinedButton.icon(
                           onPressed: _shareArtifact,
                           icon: const Icon(Icons.share, size: 16),

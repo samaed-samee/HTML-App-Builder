@@ -34,7 +34,6 @@ class AppIconPreviewDialog extends StatefulWidget {
 
 class _AppIconPreviewDialogState extends State<AppIconPreviewDialog> {
   int _selectedIndex = 0;
-  bool _isLoading = true;
   bool _isApplying = false;
 
   @override
@@ -48,7 +47,6 @@ class _AppIconPreviewDialogState extends State<AppIconPreviewDialog> {
     if (mounted) {
       setState(() {
         _selectedIndex = idx;
-        _isLoading = false;
       });
     }
   }
@@ -140,9 +138,7 @@ class _AppIconPreviewDialogState extends State<AppIconPreviewDialog> {
 
               // Content
               Expanded(
-                child: _isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : ListView.separated(
+                child: ListView.separated(
                         itemCount: AppBrandingService.options.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 14),
                         itemBuilder: (ctx, index) {

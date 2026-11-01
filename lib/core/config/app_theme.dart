@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Developer Studio Design System for HTML App Builder.
 ///
@@ -21,10 +22,12 @@ class AppTheme {
   static const Color lightCardHover = Color(0xFFF1F5F9);
   static const Color lightBorder = Color(0xFFE2E8F0);
 
-  // Brand Accents
-  static const Color primarySky = Color(0xFF38BDF8);
-  static const Color primaryDark = Color(0xFF0284C7);
-  static const Color secondaryIndigo = Color(0xFF818CF8);
+  // Brand Accents - Electric Sunset Orange Palette
+  static const Color primaryOrange = Color(0xFFFF7A00); // Electric Sunset Orange
+  static const Color primarySky = primaryOrange; // Alias to immediately update all existing UI references
+  static const Color primaryDark = Color(0xFFEA580C); // Deep Sunset Orange
+  static const Color primaryLight = Color(0xFFFF9E40); // Bright Tangerine
+  static const Color secondaryIndigo = Color(0xFFFB923C);
 
   // Functional Status Colors
   static const Color success = Color(0xFF10B981);
@@ -58,12 +61,12 @@ class AppTheme {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: darkBg,
       colorScheme: const ColorScheme.dark(
-        primary: primarySky,
-        onPrimary: Color(0xFF082F49),
-        primaryContainer: Color(0xFF0C4A6E),
-        onPrimaryContainer: Color(0xFFE0F2FE),
-        secondary: secondaryIndigo,
-        onSecondary: Color(0xFF1E1B4B),
+        primary: primaryOrange,
+        onPrimary: Colors.white,
+        primaryContainer: Color(0xFF7C2D12),
+        onPrimaryContainer: Color(0xFFFFEDD5),
+        secondary: Color(0xFFFB923C),
+        onSecondary: Color(0xFF431407),
         surface: darkSurface,
         onSurface: neutralText,
         error: error,
@@ -89,6 +92,12 @@ class AppTheme {
         backgroundColor: darkSurface,
         elevation: 0,
         centerTitle: false,
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+          systemNavigationBarColor: darkBg,
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
         titleTextStyle: TextStyle(
           color: neutralText,
           fontSize: 18,
@@ -141,8 +150,8 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: primarySky,
-          foregroundColor: const Color(0xFF082F49),
+          backgroundColor: primaryOrange,
+          foregroundColor: Colors.white,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           shape: RoundedRectangleBorder(
@@ -184,9 +193,9 @@ class AppTheme {
       colorScheme: const ColorScheme.light(
         primary: primaryDark,
         onPrimary: Colors.white,
-        primaryContainer: Color(0xFFE0F2FE),
-        onPrimaryContainer: Color(0xFF0369A1),
-        secondary: Color(0xFF4F46E5),
+        primaryContainer: Color(0xFFFFEDD5),
+        onPrimaryContainer: Color(0xFF9A3412),
+        secondary: Color(0xFFEA580C),
         onSecondary: Colors.white,
         surface: lightSurface,
         onSurface: darkText,
@@ -213,6 +222,12 @@ class AppTheme {
         backgroundColor: lightSurface,
         elevation: 0,
         centerTitle: false,
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark,
+          systemNavigationBarColor: lightBg,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
         titleTextStyle: TextStyle(
           color: darkText,
           fontSize: 18,
@@ -222,7 +237,7 @@ class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: lightSurface,
-        indicatorColor: const Color(0xFFE0F2FE),
+        indicatorColor: const Color(0xFFFFEDD5),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return const IconThemeData(color: primaryDark);

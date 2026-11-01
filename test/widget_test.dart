@@ -25,9 +25,11 @@ void main() {
 
   tearDown(() async {
     await appDb.close();
-    if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
-    }
+    try {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    } catch (_) {}
   });
 
   testWidgets('App renders Dashboard, navigation destinations, and metrics', (WidgetTester tester) async {

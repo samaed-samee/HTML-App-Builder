@@ -68,12 +68,24 @@ class AppBrandingService {
     ),
   ];
 
+  static File _getFallbackFile() {
+    return File(p.join(Directory.systemTemp.path, 'app_branding_icon.idx'));
+  }
+
   /// Loads the saved icon index (defaults to 0: Electric Fusion).
   Future<int> getSelectedIconIndex() async {
     try {
       final val = await _getStoredVal(storageKeySelectedIcon);
       if (val != null) {
         final parsed = int.tryParse(val);
+        if (parsed != null && parsed >= 0 && parsed < options.length) {
+          return parsed;
+        }
+      }
+      final f = _getFallbackFile();
+      if (await f.exists()) {
+        final content = await f.readAsString();
+        final parsed = int.tryParse(content.trim());
         if (parsed != null && parsed >= 0 && parsed < options.length) {
           return parsed;
         }
@@ -86,6 +98,10 @@ class AppBrandingService {
   Future<void> saveSelectedIconIndex(int index) async {
     if (index >= 0 && index < options.length) {
       await _setStoredVal(storageKeySelectedIcon, index.toString());
+      try {
+        final f = _getFallbackFile();
+        await f.writeAsString(index.toString(), flush: true);
+      } catch (_) {}
     }
   }
 

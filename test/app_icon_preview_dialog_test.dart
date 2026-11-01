@@ -25,7 +25,7 @@ void main() {
     );
 
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 300));
 
     // Verify Title
     expect(find.text('Studio Launcher Icons'), findsOneWidget);

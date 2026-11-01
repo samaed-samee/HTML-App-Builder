@@ -8,6 +8,7 @@ import '../../ai_permissions/presentation/unified_features_permissions_screen.da
 import '../../build_engine/presentation/build_dialog.dart';
 import '../../customization/presentation/project_customization_screen.dart';
 import '../../project_import/presentation/import_dialog.dart';
+import 'widgets/project_icon_widget.dart';
 
 class ProjectsScreen extends ConsumerStatefulWidget {
   const ProjectsScreen({super.key});
@@ -108,6 +109,99 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     );
   }
 
+  void _showProjectActionSheet(Project project) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.surfaceBg(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    ProjectIconWidget(project: project, size: 44, borderRadius: 10),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            project.name,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            project.packageId,
+                            style: TextStyle(
+                              color: AppTheme.textMuted(context),
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.tune, color: AppTheme.primaryOrange),
+                  title: const Text('Customize App'),
+                  subtitle: const Text('App icon, orientation, display mode, and back exit handshake'),
+                  contentPadding: EdgeInsets.zero,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openCustomization(project);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.security, color: AppTheme.primaryOrange),
+                  title: const Text('Permissions & Features Studio'),
+                  subtitle: const Text('Review Web APIs, approved permissions, and Capacitor plugins'),
+                  contentPadding: EdgeInsets.zero,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openPermissions(project);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.folder_open_outlined),
+                  title: const Text('Files & Details'),
+                  subtitle: const Text('Inspect web asset files and source paths'),
+                  contentPadding: EdgeInsets.zero,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showProjectDetails(project);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline, color: AppTheme.error),
+                  title: const Text('Delete Project', style: TextStyle(color: AppTheme.error, fontWeight: FontWeight.bold)),
+                  subtitle: const Text('Permanently remove project files and database record'),
+                  contentPadding: EdgeInsets.zero,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _deleteProject(project);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final projectsAsync = ref.watch(projectsProvider);
@@ -194,17 +288,9 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                           children: [
                             // Card Header: Icon, Name, Package, Version & Menu
                             Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.primaryAccent(context).withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(Icons.web,
-                                      color: AppTheme.primaryAccent(context), size: 24),
-                                ),
+                                ProjectIconWidget(project: project, size: 48, borderRadius: 12),
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(
@@ -239,53 +325,23 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                                   padding:
                                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: AppTheme.primaryAccent(context).withValues(alpha: 0.1),
+                                    color: AppTheme.primaryOrange.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
                                     'v${project.versionName}',
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
-                                      color: AppTheme.primaryAccent(context),
+                                      color: AppTheme.primaryOrange,
                                     ),
                                   ),
                                 ),
-                                PopupMenuButton<String>(
+                                IconButton(
                                   icon: Icon(Icons.more_vert,
                                       size: 20, color: AppTheme.textMuted(context)),
-                                  onSelected: (val) {
-                                    if (val == 'details') {
-                                      _showProjectDetails(project);
-                                    } else if (val == 'delete') {
-                                      _deleteProject(project);
-                                    }
-                                  },
-                                  itemBuilder: (ctx) => [
-                                    const PopupMenuItem(
-                                      value: 'details',
-                                      child: Row(
-                                        children: [
-                                          Icon(Icons.folder_open_outlined, size: 18),
-                                          SizedBox(width: 10),
-                                          Text('Files & Details'),
-                                        ],
-                                      ),
-                                    ),
-                                    const PopupMenuDivider(),
-                                    const PopupMenuItem(
-                                      value: 'delete',
-                                      child: Row(
-                                        children: [
-                                          Icon(Icons.delete_outline,
-                                              color: AppTheme.error, size: 18),
-                                          SizedBox(width: 10),
-                                          Text('Delete Project',
-                                              style: TextStyle(color: AppTheme.error)),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
+                                  onPressed: () => _showProjectActionSheet(project),
+                                  tooltip: 'Project Options',
                                 ),
                               ],
                             ),

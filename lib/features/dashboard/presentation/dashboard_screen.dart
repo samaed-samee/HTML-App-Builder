@@ -11,6 +11,7 @@ import '../../project_import/presentation/import_dialog.dart';
 import '../../app_branding/presentation/app_icon_preview_dialog.dart';
 import '../../build_engine/presentation/build_dialog.dart';
 import '../../customization/presentation/project_customization_screen.dart';
+import '../../project_manager/presentation/widgets/project_icon_widget.dart';
 
 class DashboardScreen extends ConsumerWidget {
   final VoidCallback onNavigateToProjects;
@@ -498,14 +499,7 @@ class DashboardScreen extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primarySky.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.web, color: AppTheme.primarySky, size: 22),
-                ),
+                ProjectIconWidget(project: project, size: 44, borderRadius: 10),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(

@@ -146,7 +146,12 @@ class LocalBuildEngine {
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       final isAab = buildType == BuildType.releaseAab;
       final extension = isAab ? 'aab' : 'apk';
-      final outputFileName = '${configuration.packageId}_v${configuration.versionName}_$timestamp.$extension';
+      final safeAppName = (configuration.appName.trim().isNotEmpty
+              ? configuration.appName.trim()
+              : (project.name.trim().isNotEmpty ? project.name.trim() : 'App'))
+          .replaceAll(RegExp(r'[^\w\s\.-]'), '')
+          .replaceAll(' ', '_');
+      final outputFileName = '${safeAppName}_v${configuration.versionName}_$timestamp.$extension';
       final finalOutputFile = File(p.join(buildsDir.path, outputFileName));
 
       // Step 5: Check if Gradle compilation can be executed
