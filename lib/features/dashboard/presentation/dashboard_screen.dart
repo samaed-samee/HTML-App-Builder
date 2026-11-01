@@ -9,6 +9,8 @@ import '../../../shared/providers.dart';
 import '../../project_import/domain/project_importer.dart';
 import '../../project_import/presentation/import_dialog.dart';
 import '../../app_branding/presentation/app_icon_preview_dialog.dart';
+import '../../build_engine/presentation/build_dialog.dart';
+import '../../customization/presentation/project_customization_screen.dart';
 
 class DashboardScreen extends ConsumerWidget {
   final VoidCallback onNavigateToProjects;
@@ -162,7 +164,7 @@ class DashboardScreen extends ConsumerWidget {
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 90),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -311,9 +313,9 @@ class DashboardScreen extends ConsumerWidget {
   Widget _buildHeroBanner(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
-        color: AppTheme.darkCard,
+        color: AppTheme.cardBg(context),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.darkBorder),
+        border: Border.all(color: AppTheme.borderCol(context)),
       ),
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -488,62 +490,113 @@ class DashboardScreen extends ConsumerWidget {
 
   Widget _buildProjectCard(Project project, BuildContext context, WidgetRef ref) {
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: AppTheme.primarySky.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(Icons.web, color: AppTheme.primarySky, size: 22),
-        ),
-        title: Text(
-          project.name,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-        ),
-        subtitle: Text(
-          '${project.packageId} • ${project.updatedAt.toLocal().toString().split(' ').first}',
-          style: const TextStyle(color: AppTheme.mutedText, fontSize: 12),
-        ),
-        trailing: PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert, size: 20),
-          onSelected: (value) async {
-            if (value == 'delete') {
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Delete Project?'),
-                  content: Text('Are you sure you want to delete "${project.name}"?'),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      style: TextButton.styleFrom(foregroundColor: AppTheme.error),
-                      child: const Text('Delete'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primarySky.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.web, color: AppTheme.primarySky, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        project.name,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        '${project.packageId} • ${project.updatedAt.toLocal().toString().split(' ').first}',
+                        style: TextStyle(color: AppTheme.textMuted(context), fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, size: 20),
+                  onSelected: (value) async {
+                    if (value == 'delete') {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Delete Project?'),
+                          content: Text('Are you sure you want to permanently delete "${project.name}"?'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                            ElevatedButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.error, foregroundColor: Colors.white),
+                              child: const Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirm == true) {
+                        await ref.read(projectsProvider.notifier).deleteProject(project.id);
+                        if (context.mounted) {
+                          AppToast.show(context, 'Project "${project.name}" deleted.');
+                        }
+                      }
+                    }
+                  },
+                  itemBuilder: (ctx) => [
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline, color: AppTheme.error, size: 18),
+                          SizedBox(width: 8),
+                          Text('Delete Project', style: TextStyle(color: AppTheme.error)),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-              );
-              if (confirm == true) {
-                await ref.read(projectsProvider.notifier).deleteProject(project.id);
-              }
-            }
-          },
-          itemBuilder: (ctx) => [
-            const PopupMenuItem(
-              value: 'delete',
-              child: Row(
-                children: [
-                  Icon(Icons.delete_outline, color: AppTheme.error, size: 20),
-                  SizedBox(width: 8),
-                  Text('Delete Project', style: TextStyle(color: AppTheme.error)),
-                ],
-              ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (ctx) => ProjectCustomizationScreen(project: project),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.tune, size: 14),
+                  label: const Text('Customize'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    showDialog(
+                      context: context,
+                      builder: (ctx) => BuildStudioDialog(project: project),
+                    );
+                  },
+                  icon: const Icon(Icons.android, size: 14),
+                  label: const Text('Build APK'),
+                ),
+              ],
             ),
           ],
         ),
-        onTap: onNavigateToProjects,
       ),
     );
   }

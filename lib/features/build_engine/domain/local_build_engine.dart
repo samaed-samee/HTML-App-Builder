@@ -346,6 +346,7 @@ class LocalBuildEngine {
                 versionName: configuration.versionName,
                 appName: configuration.appName,
                 approvedPermissions: effectivePermissionsList,
+                orientation: configuration.orientation,
               );
               outputArchive.addFile(ArchiveFile(
                 isAab ? 'base/$normalizedName' : normalizedName,

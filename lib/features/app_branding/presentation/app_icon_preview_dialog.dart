@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/config/app_theme.dart';
 import '../domain/app_branding_service.dart';
 
-/// Interactive preview and selector dialog for HTML App Builder launcher icons.
+/// Modern interactive preview and selector dialog for HTML App Builder launcher icons.
 class AppIconPreviewDialog extends StatefulWidget {
   final AppBrandingService brandingService;
   final VoidCallback? onIconChanged;
@@ -13,7 +13,11 @@ class AppIconPreviewDialog extends StatefulWidget {
     this.onIconChanged,
   });
 
-  static Future<void> show(BuildContext context, {AppBrandingService? brandingService, VoidCallback? onIconChanged}) {
+  static Future<void> show(
+    BuildContext context, {
+    AppBrandingService? brandingService,
+    VoidCallback? onIconChanged,
+  }) {
     return showDialog(
       context: context,
       barrierDismissible: true,
@@ -61,32 +65,17 @@ class _AppIconPreviewDialogState extends State<AppIconPreviewDialog> {
 
     final opt = AppBrandingService.options[index];
     if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.success,
-          content: Row(
-            children: [
-              const Icon(Icons.check_circle, color: Colors.black, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Applied "${opt.name}" to HTML App Builder launcher icon!',
-                  style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      AppToast.show(
+        context,
+        'Applied "${opt.name}" as studio launcher icon!',
+        icon: Icons.check_circle,
       );
-
       widget.onIconChanged?.call();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.error,
-          content: Text('Failed to apply "${opt.name}" launcher icon.'),
-        ),
+      AppToast.show(
+        context,
+        'Failed to apply "${opt.name}".',
+        isError: true,
       );
     }
   }
@@ -94,16 +83,16 @@ class _AppIconPreviewDialogState extends State<AppIconPreviewDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppTheme.darkSurface,
+      backgroundColor: AppTheme.surfaceBg(context),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppTheme.darkBorder),
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: AppTheme.borderCol(context)),
       ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 720),
+        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 680),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -116,37 +105,37 @@ class _AppIconPreviewDialogState extends State<AppIconPreviewDialog> {
                       color: AppTheme.primarySky.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.palette_outlined, color: AppTheme.primarySky, size: 26),
+                    child: const Icon(Icons.palette_outlined, color: AppTheme.primarySky, size: 24),
                   ),
                   const SizedBox(width: 14),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'HTML App Builder — App Icons',
+                          'Studio Launcher Icons',
                           style: TextStyle(
-                            fontSize: 20,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: AppTheme.textMain(context),
                           ),
                         ),
-                        SizedBox(height: 4),
+                        const SizedBox(height: 2),
                         Text(
-                          'Select a premium launcher icon for the studio. Edge-to-edge Android adaptive icons (Android 8 to 16).',
-                          style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
+                          'Choose an edge-to-edge adaptive icon design for HTML App Builder.',
+                          style: TextStyle(fontSize: 12, color: AppTheme.textMuted(context)),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: AppTheme.mutedText),
+                    icon: Icon(Icons.close, color: AppTheme.textMuted(context)),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
-              const Divider(color: AppTheme.darkBorder),
+              const SizedBox(height: 16),
+              Divider(height: 1, color: AppTheme.borderCol(context)),
               const SizedBox(height: 16),
 
               // Content
@@ -155,243 +144,136 @@ class _AppIconPreviewDialogState extends State<AppIconPreviewDialog> {
                     ? const Center(child: CircularProgressIndicator())
                     : ListView.separated(
                         itemCount: AppBrandingService.options.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 16),
+                        separatorBuilder: (_, _) => const SizedBox(height: 14),
                         itemBuilder: (ctx, index) {
                           final opt = AppBrandingService.options[index];
                           final isSelected = _selectedIndex == index;
 
-                          return Container(
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? AppTheme.darkCardHover
-                                  : AppTheme.darkCard,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
+                          return InkWell(
+                            onTap: _isApplying ? null : () => _applySelection(index),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              decoration: BoxDecoration(
                                 color: isSelected
-                                    ? opt.accentColors.first
-                                    : AppTheme.darkBorder,
-                                width: isSelected ? 2 : 1,
+                                    ? AppTheme.primarySky.withValues(alpha: 0.08)
+                                    : AppTheme.cardBg(context),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? AppTheme.primarySky
+                                      : AppTheme.borderCol(context),
+                                  width: isSelected ? 2 : 1,
+                                ),
                               ),
-                            ),
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                // Icon Mockup Previews
-                                Row(
-                                  children: [
-                                    // Squircle Preview
-                                    Column(
-                                      children: [
-                                        Container(
-                                          width: 68,
-                                          height: 68,
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(16),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: opt.accentColors.first.withValues(alpha: 0.35),
-                                                blurRadius: 10,
-                                                offset: const Offset(0, 4),
-                                              ),
-                                            ],
-                                          ),
-                                          clipBehavior: Clip.antiAlias,
-                                          child: Image.asset(
-                                            opt.assetPath,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, _, _) => Container(
-                                              color: opt.accentColors.first,
-                                              child: const Icon(Icons.image_not_supported, color: Colors.white),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        const Text(
-                                          'Squircle',
-                                          style: TextStyle(fontSize: 10, color: AppTheme.mutedText),
+                              padding: const EdgeInsets.all(16),
+                              child: Row(
+                                children: [
+                                  // Icon Mockup Preview
+                                  Container(
+                                    width: 64,
+                                    height: 64,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(14),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: opt.accentColors.first.withValues(alpha: 0.3),
+                                          blurRadius: 8,
+                                          offset: const Offset(0, 3),
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(width: 12),
-                                    // Circle Preview
-                                    Column(
-                                      children: [
-                                        Container(
-                                          width: 68,
-                                          height: 68,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: opt.accentColors.last.withValues(alpha: 0.3),
-                                                blurRadius: 10,
-                                                offset: const Offset(0, 4),
-                                              ),
-                                            ],
-                                          ),
-                                          clipBehavior: Clip.antiAlias,
-                                          child: Image.asset(
-                                            opt.assetPath,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, _, _) => Container(
-                                              color: opt.accentColors.last,
-                                              child: const Icon(Icons.image_not_supported, color: Colors.white),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        const Text(
-                                          'Circle',
-                                          style: TextStyle(fontSize: 10, color: AppTheme.mutedText),
-                                        ),
-                                      ],
+                                    clipBehavior: Clip.antiAlias,
+                                    child: Image.asset(
+                                      opt.assetPath,
+                                      fit: BoxFit.cover,
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(width: 18),
+                                  ),
+                                  const SizedBox(width: 16),
 
-                                // Text Information
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        crossAxisAlignment: WrapCrossAlignment.center,
-                                        spacing: 8,
-                                        runSpacing: 4,
-                                        children: [
-                                          Text(
-                                            'Option ${index + 1}: ${opt.name}',
-                                            style: const TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: opt.accentColors.first.withValues(alpha: 0.2),
-                                              borderRadius: BorderRadius.circular(6),
-                                              border: Border.all(
-                                                color: opt.accentColors.first.withValues(alpha: 0.4),
-                                              ),
-                                            ),
-                                            child: Text(
-                                              opt.subtitle,
+                                  // Information
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              opt.name,
                                               style: TextStyle(
-                                                fontSize: 11,
-                                                color: opt.accentColors.first,
-                                                fontWeight: FontWeight.w600,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 15,
+                                                color: AppTheme.textMain(context),
                                               ),
                                             ),
-                                          ),
-                                          if (isSelected)
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: AppTheme.success.withValues(alpha: 0.2),
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: const Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(Icons.check, size: 12, color: AppTheme.success),
-                                                  SizedBox(width: 4),
-                                                  Text(
-                                                    'ACTIVE ICON',
-                                                    style: TextStyle(
-                                                      fontSize: 10,
-                                                      fontWeight: FontWeight.bold,
-                                                      color: AppTheme.success,
-                                                    ),
+                                            const SizedBox(width: 8),
+                                            if (isSelected)
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                    horizontal: 7, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: AppTheme.success.withValues(alpha: 0.15),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                ),
+                                                child: const Text(
+                                                  'ACTIVE',
+                                                  style: TextStyle(
+                                                    color: AppTheme.success,
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
                                                   ),
-                                                ],
+                                                ),
                                               ),
-                                            ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        opt.description,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppTheme.mutedText,
-                                          height: 1.35,
+                                          ],
                                         ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      const Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        children: [
-                                          _TechBadge(label: 'Adaptive 108dp'),
-                                          _TechBadge(label: 'Zero White Borders'),
-                                          _TechBadge(label: 'Bicubic High-DPI'),
-                                          _TechBadge(label: 'Android 10 - 16'),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-
-                                const SizedBox(width: 14),
-
-                                // Action Button
-                                SizedBox(
-                                  width: 130,
-                                  child: ElevatedButton.icon(
-                                    onPressed: (_isApplying || isSelected)
-                                        ? null
-                                        : () => _applySelection(index),
-                                    icon: isSelected
-                                        ? const Icon(Icons.check, size: 16)
-                                        : const Icon(Icons.app_registration, size: 16),
-                                    label: Text(isSelected ? 'Selected' : 'Apply Icon'),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: isSelected
-                                          ? AppTheme.darkBorder
-                                          : opt.accentColors.first,
-                                      foregroundColor: isSelected ? Colors.white70 : Colors.white,
-                                      padding: const EdgeInsets.symmetric(vertical: 12),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          opt.subtitle,
+                                          style: TextStyle(
+                                            color: AppTheme.primarySky,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          opt.description,
+                                          style: TextStyle(
+                                            color: AppTheme.textMuted(context),
+                                            fontSize: 11,
+                                          ),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ),
-                              ],
+
+                                  // Radio selection indicator
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    isSelected
+                                        ? Icons.check_circle
+                                        : Icons.radio_button_unchecked,
+                                    color: isSelected
+                                        ? AppTheme.primarySky
+                                        : AppTheme.textMuted(context),
+                                    size: 24,
+                                  ),
+                                ],
+                              ),
                             ),
                           );
                         },
                       ),
               ),
 
-              const SizedBox(height: 16),
-              const Divider(color: AppTheme.darkBorder),
+              const SizedBox(height: 14),
+              Divider(height: 1, color: AppTheme.borderCol(context)),
               const SizedBox(height: 12),
 
-              // Bottom bar
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  const Expanded(
-                    child: Row(
-                      children: [
-                        Icon(Icons.info_outline, size: 16, color: AppTheme.mutedText),
-                        SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Icon updates apply to android/app/src/main/res/ mipmap densities immediately.',
-                            style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text('Close'),
@@ -401,26 +283,6 @@ class _AppIconPreviewDialogState extends State<AppIconPreviewDialog> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _TechBadge extends StatelessWidget {
-  final String label;
-  const _TechBadge({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppTheme.darkBorder.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(fontSize: 10, color: Colors.white70),
       ),
     );
   }

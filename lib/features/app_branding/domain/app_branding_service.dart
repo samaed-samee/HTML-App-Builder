@@ -102,6 +102,9 @@ class AppBrandingService {
     if (iconIndex < 0 || iconIndex >= options.length) return false;
 
     try {
+      // 1. Immediately persist user icon selection
+      await saveSelectedIconIndex(iconIndex);
+
       final opt = options[iconIndex];
       Uint8List? imageBytes;
 
@@ -117,28 +120,24 @@ class AppBrandingService {
         } catch (_) {}
       }
 
-      if (imageBytes == null || imageBytes.isEmpty) {
-        return false;
-      }
-
-      // Generate mipmap byte map
-      final mipmapMap = AppIconGenerator.generateMipmapBytes(imageBytes);
-
-      // Determine Android res directory
-      final resDir = Directory(customResDirPath ?? p.join('android', 'app', 'src', 'main', 'res'));
-      if (await resDir.exists()) {
-        for (final entry in mipmapMap.entries) {
-          final targetFile = File(p.join(resDir.path, entry.key));
-          final parent = targetFile.parent;
-          if (!await parent.exists()) {
-            await parent.create(recursive: true);
-          }
-          await targetFile.writeAsBytes(entry.value, flush: true);
+      if (imageBytes != null && imageBytes.isNotEmpty) {
+        // Determine Android res directory (for development / local build)
+        final resDir = Directory(customResDirPath ?? p.join('android', 'app', 'src', 'main', 'res'));
+        if (await resDir.exists()) {
+          try {
+            final mipmapMap = AppIconGenerator.generateMipmapBytes(imageBytes);
+            for (final entry in mipmapMap.entries) {
+              final targetFile = File(p.join(resDir.path, entry.key));
+              final parent = targetFile.parent;
+              if (!await parent.exists()) {
+                await parent.create(recursive: true);
+              }
+              await targetFile.writeAsBytes(entry.value, flush: true);
+            }
+          } catch (_) {}
         }
       }
 
-      // Save user selection
-      await saveSelectedIconIndex(iconIndex);
       return true;
     } catch (e) {
       debugPrint('Error applying launcher icon: $e');

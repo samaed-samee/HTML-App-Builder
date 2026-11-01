@@ -7,6 +7,7 @@ import '../../../core/config/app_theme.dart';
 import '../../../shared/providers.dart';
 import '../../ai_permissions/data/nemotron_api_client.dart';
 import '../../app_branding/presentation/app_icon_preview_dialog.dart';
+import '../../signing_manager/presentation/keystore_management_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -49,16 +50,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.invalidate(aiTokenProvider);
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.success,
-          content: Text(
-            token.isEmpty
-                ? 'AI Token cleared. Anonymous mode active.'
-                : 'AI Token securely saved!',
-            style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-          ),
-        ),
+      AppToast.show(
+        context,
+        token.isEmpty
+            ? 'AI Token cleared. Anonymous mode active.'
+            : 'AI Token securely saved on device!',
       );
     }
   }
@@ -96,27 +92,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (response.statusCode == 200) {
         setState(() {
           _isTestSuccess = true;
-          _testResult = 'Connection successful! G4F Gemini 3.5 Flash Lite endpoint is online.';
+          _testResult = 'Connection successful! G4F AI endpoint is online.';
         });
       } else {
-        // Parse error message
-        String errDetail = 'HTTP ${response.statusCode}';
-        try {
-          final json = jsonDecode(response.body);
-          if (json is Map && json['error'] != null) {
-            errDetail = json['error']['message'] ?? errDetail;
-          }
-        } catch (_) {}
-
         setState(() {
           _isTestSuccess = false;
-          _testResult = 'Endpoint returned: $errDetail';
+          _testResult = 'Service responded with code: ${response.statusCode}. Anonymous fallback active.';
         });
       }
     } catch (e) {
       setState(() {
         _isTestSuccess = false;
-        _testResult = 'Network error: $e';
+        _testResult = 'Connection timed out or failed: $e. Offline static analysis will be used.';
       });
     } finally {
       if (mounted) {
@@ -130,15 +117,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final themeMode = ref.watch(themeModeProvider);
 
     return Scaffold(
+      backgroundColor: AppTheme.surfaceBg(context),
       appBar: AppBar(
-        title: const Text('Settings & Configuration'),
+        title: const Text('Settings & Preferences'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
         children: [
-          // Section: G4F Gemini 3.5 AI
+          // Section: Studio Appearance & Theme
           const Text(
-            'G4F Gemini AI Configuration',
+            'Studio Appearance',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primarySky),
           ),
           const SizedBox(height: 8),
@@ -148,72 +136,161 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'AI Provider Endpoint',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.mutedText),
-                  ),
-                  const SizedBox(height: 4),
-                  const SelectableText(
-                    AIConfig.baseUrl,
-                    style: TextStyle(fontSize: 13, fontFamily: 'monospace', color: AppTheme.neutralText),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Chat Completions Endpoint',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.mutedText),
-                  ),
-                  const SizedBox(height: 4),
-                  const SelectableText(
-                    AIConfig.endpoint,
-                    style: TextStyle(fontSize: 12, fontFamily: 'monospace', color: AppTheme.neutralText),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'AI Model (ID)',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.mutedText),
-                  ),
-                  const SizedBox(height: 4),
-                  const SelectableText(
-                    AIConfig.model,
-                    style: TextStyle(fontSize: 13, fontFamily: 'monospace', color: AppTheme.primarySky),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
+                  const Row(
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Label', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
-                            SelectableText(AIConfig.modelLabel, style: const TextStyle(fontSize: 11)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Server', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
-                            SelectableText(AIConfig.server, style: const TextStyle(fontSize: 11)),
-                          ],
-                        ),
+                      Icon(Icons.palette_outlined, color: AppTheme.primarySky, size: 22),
+                      SizedBox(width: 10),
+                      Text(
+                        'Interface Theme Mode',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  const Divider(),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Optional AI API Token / Cake Token',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        avatar: const Icon(Icons.brightness_auto, size: 16),
+                        label: const Text('System Default'),
+                        selected: themeMode == ThemeMode.system,
+                        onSelected: (_) =>
+                            ref.read(themeModeProvider.notifier).setThemeMode(ThemeMode.system),
+                      ),
+                      ChoiceChip(
+                        avatar: const Icon(Icons.dark_mode, size: 16),
+                        label: const Text('Dark Mode'),
+                        selected: themeMode == ThemeMode.dark,
+                        onSelected: (_) =>
+                            ref.read(themeModeProvider.notifier).setThemeMode(ThemeMode.dark),
+                      ),
+                      ChoiceChip(
+                        avatar: const Icon(Icons.light_mode, size: 16),
+                        label: const Text('Light Mode'),
+                        selected: themeMode == ThemeMode.light,
+                        onSelected: (_) =>
+                            ref.read(themeModeProvider.notifier).setThemeMode(ThemeMode.light),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Anonymous mode is the default. If you have a token from g4f.dev, paste it here for authenticated quota. It is stored securely on your device.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Section: App Branding & Launcher Icon
+          const Text(
+            'App Branding & Launcher Icon',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primarySky),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.style_outlined, color: AppTheme.secondaryIndigo, size: 22),
+                      SizedBox(width: 10),
+                      Text(
+                        'Studio Launcher Icon Selection',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Preview and switch between 3 premium modern app icons (Electric Fusion, Cyber Shield, Prism Studio). Applied edge-to-edge with adaptive mipmaps.',
+                    style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton.icon(
+                    onPressed: () => AppIconPreviewDialog.show(context),
+                    icon: const Icon(Icons.palette_outlined, size: 16),
+                    label: const Text('Choose Studio Icon'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Section: Keystores & Signing
+          const Text(
+            'APK & AAB Cryptographic Signing',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primarySky),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.vpn_key_outlined, color: AppTheme.warning, size: 22),
+                      SizedBox(width: 10),
+                      Text(
+                        'Signing Profiles & Keystores',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Create, import, or manage PKCS#12 and JKS signing keystores. Keys are encrypted and securely stored on your device.',
+                    style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => const KeystoreManagementDialog(),
+                      );
+                    },
+                    icon: const Icon(Icons.key, size: 16),
+                    label: const Text('Manage Keystores'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Section: G4F Gemini AI Configuration
+          const Text(
+            'AI Permission Intelligence',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primarySky),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.psychology_outlined, color: AppTheme.primarySky, size: 22),
+                      SizedBox(width: 10),
+                      Text(
+                        'Optional AI Token / Cake Token',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Anonymous mode is active by default. If you have an API token from g4f.dev, you can paste it here to increase quota. If offline, the built-in deterministic static analyzer will be used.',
+                    style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
+                  ),
+                  const SizedBox(height: 14),
                   TextField(
                     controller: _tokenController,
                     obscureText: _obscureToken,
@@ -227,14 +304,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
                     children: [
                       ElevatedButton.icon(
                         onPressed: _saveToken,
                         icon: const Icon(Icons.save_outlined, size: 16),
                         label: const Text('Save Token'),
                       ),
-                      const SizedBox(width: 12),
                       OutlinedButton.icon(
                         onPressed: _isTestingConnection ? null : _testAiConnection,
                         icon: _isTestingConnection
@@ -253,10 +331,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: (_isTestSuccess ? AppTheme.success : AppTheme.error).withValues(alpha: 0.1),
+                        color: (_isTestSuccess ? AppTheme.success : AppTheme.error)
+                            .withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: (_isTestSuccess ? AppTheme.success : AppTheme.error).withValues(alpha: 0.3),
+                          color: (_isTestSuccess ? AppTheme.success : AppTheme.error)
+                              .withValues(alpha: 0.3),
                         ),
                       ),
                       child: Row(
@@ -284,118 +364,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 20),
 
-          const SizedBox(height: 24),
-
-          // Section: App Branding & Launcher Icon
-          const Text(
-            'App Branding & Launcher Icon',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primarySky),
-          ),
-          const SizedBox(height: 8),
+          // Section: About
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.palette_outlined, color: AppTheme.primarySky, size: 22),
-                      SizedBox(width: 8),
-                      Text(
-                        'Studio Launcher Icon Selection',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                    ],
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primarySky.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.terminal, color: AppTheme.primarySky, size: 24),
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Preview and switch between 3 premium modern app icon designs. Changes apply immediately to the Android launcher icon across all densities without unwanted white borders.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
-                  ),
-                  const SizedBox(height: 14),
-                  ElevatedButton.icon(
-                    onPressed: () => AppIconPreviewDialog.show(context),
-                    icon: const Icon(Icons.style_outlined, size: 16),
-                    label: const Text('Preview & Choose App Icon'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 24),
-
-          // Section: Build Engine
-          const Text(
-            'Local Android Build Engine',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primarySky),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.check_circle, color: AppTheme.success, size: 20),
-                      SizedBox(width: 8),
-                      Text(
-                        'Direct On-Device Standalone Builder',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Assembles native Capacitor 8 APKs locally using pure Dart packaging and APK v1/v2 signing. Fast, works offline, and requires zero cloud compiling.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
-                  ),
-                  const SizedBox(height: 12),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Secondary PRoot Toolchain',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Linux PRoot integration for running full ARM64 Gradle/Node toolchains on supported Android devices.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 24),
-
-          // Section: Appearance & Theme
-          const Text(
-            'Studio Appearance',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primarySky),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: RadioGroup<ThemeMode>(
-              groupValue: themeMode,
-              onChanged: (mode) {
-                if (mode != null) {
-                  ref.read(themeModeProvider.notifier).setThemeMode(mode);
-                }
-              },
-              child: const Column(
-                children: [
-                  RadioListTile<ThemeMode>(
-                    title: Text('Dark Mode (Developer Slate)'),
-                    value: ThemeMode.dark,
-                  ),
-                  RadioListTile<ThemeMode>(
-                    title: Text('Light Mode'),
-                    value: ThemeMode.light,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'HTML App Builder v1.0.0',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Offline, 100% On-Device Android APK & AAB Studio. No remote server tracking, complete privacy.',
+                          style: TextStyle(fontSize: 12, color: AppTheme.textMuted(context)),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -406,4 +406,3 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 }
-

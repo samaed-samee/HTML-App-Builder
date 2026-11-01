@@ -4,10 +4,9 @@ import '../../../core/config/app_theme.dart';
 import '../../../models/project.dart';
 import '../../../models/project_file.dart';
 import '../../../shared/providers.dart';
-import '../../ai_permissions/presentation/ai_analysis_screen.dart';
+import '../../ai_permissions/presentation/unified_features_permissions_screen.dart';
 import '../../build_engine/presentation/build_dialog.dart';
-import '../../customization/presentation/project_customization_dialog.dart';
-import '../../native_conversion/presentation/native_compatibility_screen.dart';
+import '../../customization/presentation/project_customization_screen.dart';
 import '../../project_import/presentation/import_dialog.dart';
 
 class ProjectsScreen extends ConsumerStatefulWidget {
@@ -27,15 +26,85 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     );
   }
 
+  void _openCustomization(Project project) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => ProjectCustomizationScreen(project: project),
+      ),
+    );
+  }
+
+  void _openPermissions(Project project) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => UnifiedFeaturesPermissionsScreen(project: project),
+      ),
+    );
+  }
+
+  void _openBuildStudio(Project project) {
+    showDialog(
+      context: context,
+      builder: (ctx) => BuildStudioDialog(project: project),
+    );
+  }
+
+  Future<void> _deleteProject(Project project) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppTheme.error, size: 24),
+            SizedBox(width: 10),
+            Text('Delete Project?'),
+          ],
+        ),
+        content: Text(
+          'Are you sure you want to permanently delete "${project.name}" and all its web assets? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.error,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && mounted) {
+      await ref.read(projectsProvider.notifier).deleteProject(project.id);
+      if (mounted) {
+        AppToast.show(context, 'Project "${project.name}" deleted.');
+      }
+    }
+  }
+
   void _showProjectDetails(Project project) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppTheme.darkSurface,
+      backgroundColor: AppTheme.surfaceBg(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => _ProjectDetailsSheet(project: project),
+      builder: (context) => _ProjectDetailsSheet(
+        project: project,
+        onCustomize: () => _openCustomization(project),
+        onPermissions: () => _openPermissions(project),
+        onBuild: () => _openBuildStudio(project),
+        onDelete: () => _deleteProject(project),
+      ),
     );
   }
 
@@ -44,6 +113,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     final projectsAsync = ref.watch(projectsProvider);
 
     return Scaffold(
+      backgroundColor: AppTheme.surfaceBg(context),
       appBar: AppBar(
         title: const Text('Project Studio'),
         actions: [
@@ -61,7 +131,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: TextField(
               decoration: const InputDecoration(
-                hintText: 'Search imported web projects...',
+                hintText: 'Search web projects by name or package ID...',
                 prefixIcon: Icon(Icons.search, size: 20),
                 contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
@@ -78,126 +148,180 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
 
                 if (filtered.isEmpty) {
                   return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.folder_open_outlined, size: 48, color: AppTheme.mutedText),
-                        const SizedBox(height: 12),
-                        Text(
-                          _searchQuery.isEmpty ? 'No projects imported yet' : 'No matching projects found',
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton.icon(
-                          onPressed: _showImportDialog,
-                          icon: const Icon(Icons.add),
-                          label: const Text('Import Project'),
-                        ),
-                      ],
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.folder_open_outlined,
+                              size: 54, color: AppTheme.textMuted(context)),
+                          const SizedBox(height: 14),
+                          Text(
+                            _searchQuery.isEmpty
+                                ? 'No projects imported yet'
+                                : 'No matching projects found',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Import a folder or ZIP archive containing HTML, CSS, and JS.',
+                            style: TextStyle(color: AppTheme.textMuted(context), fontSize: 13),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 18),
+                          ElevatedButton.icon(
+                            onPressed: _showImportDialog,
+                            icon: const Icon(Icons.add),
+                            label: const Text('Import Project'),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }
 
                 return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
                   itemCount: filtered.length,
                   itemBuilder: (context, idx) {
                     final project = filtered[idx];
                     return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
+                      margin: const EdgeInsets.only(bottom: 14),
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // Card Header: Icon, Name, Package, Version & Menu
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryAccent(context).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(Icons.web,
+                                      color: AppTheme.primaryAccent(context), size: 24),
+                                ),
+                                const SizedBox(width: 14),
                                 Expanded(
-                                  child: Row(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: AppTheme.primarySky.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(8),
+                                      Text(
+                                        project.name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                          letterSpacing: -0.2,
                                         ),
-                                        child: const Icon(Icons.language, color: AppTheme.primarySky, size: 20),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
                                       ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              project.name,
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            Text(
-                                              project.packageId,
-                                              style: const TextStyle(color: AppTheme.mutedText, fontSize: 12),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ],
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        project.packageId,
+                                        style: TextStyle(
+                                          color: AppTheme.textMuted(context),
+                                          fontSize: 12,
+                                          fontFamily: 'monospace',
                                         ),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
                                       ),
                                     ],
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: AppTheme.darkCardHover,
+                                    color: AppTheme.primaryAccent(context).withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
                                     'v${project.versionName}',
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primarySky),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryAccent(context),
+                                    ),
                                   ),
+                                ),
+                                PopupMenuButton<String>(
+                                  icon: Icon(Icons.more_vert,
+                                      size: 20, color: AppTheme.textMuted(context)),
+                                  onSelected: (val) {
+                                    if (val == 'details') {
+                                      _showProjectDetails(project);
+                                    } else if (val == 'delete') {
+                                      _deleteProject(project);
+                                    }
+                                  },
+                                  itemBuilder: (ctx) => [
+                                    const PopupMenuItem(
+                                      value: 'details',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.folder_open_outlined, size: 18),
+                                          SizedBox(width: 10),
+                                          Text('Files & Details'),
+                                        ],
+                                      ),
+                                    ),
+                                    const PopupMenuDivider(),
+                                    const PopupMenuItem(
+                                      value: 'delete',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.delete_outline,
+                                              color: AppTheme.error, size: 18),
+                                          SizedBox(width: 10),
+                                          Text('Delete Project',
+                                              style: TextStyle(color: AppTheme.error)),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: 12),
                             Text(
                               project.description ?? 'Web application project.',
-                              style: const TextStyle(color: AppTheme.mutedText, fontSize: 13),
+                              style: TextStyle(
+                                color: AppTheme.textMuted(context),
+                                fontSize: 13,
+                              ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 16),
+                            const Divider(height: 1),
+                            const SizedBox(height: 12),
+
+                            // Main Action Buttons
                             Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                Text(
-                                  'Root: ${project.webRootPath.isEmpty ? "source/" : project.webRootPath}',
-                                  style: const TextStyle(fontSize: 11, color: AppTheme.mutedText),
+                                ElevatedButton.icon(
+                                  onPressed: () => _openCustomization(project),
+                                  icon: const Icon(Icons.tune, size: 16),
+                                  label: const Text('Customize'),
                                 ),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    OutlinedButton(
-                                      onPressed: () => _showProjectDetails(project),
-                                      child: const Text('Files & Details'),
-                                    ),
-                                    ElevatedButton.icon(
-                                      onPressed: () {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (ctx) => AiAnalysisScreen(project: project),
-                                          ),
-                                        );
-                                      },
-                                      icon: const Icon(Icons.psychology, size: 16),
-                                      label: const Text('AI Permissions'),
-                                    ),
-                                  ],
+                                OutlinedButton.icon(
+                                  onPressed: () => _openPermissions(project),
+                                  icon: const Icon(Icons.security, size: 16),
+                                  label: const Text('Permissions'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () => _openBuildStudio(project),
+                                  icon: const Icon(Icons.android, size: 16),
+                                  label: const Text('Build APK'),
                                 ),
                               ],
                             ),
@@ -220,8 +344,18 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
 
 class _ProjectDetailsSheet extends ConsumerWidget {
   final Project project;
+  final VoidCallback onCustomize;
+  final VoidCallback onPermissions;
+  final VoidCallback onBuild;
+  final VoidCallback onDelete;
 
-  const _ProjectDetailsSheet({required this.project});
+  const _ProjectDetailsSheet({
+    required this.project,
+    required this.onCustomize,
+    required this.onPermissions,
+    required this.onBuild,
+    required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -243,7 +377,7 @@ class _ProjectDetailsSheet extends ConsumerWidget {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppTheme.darkBorder,
+                    color: AppTheme.borderCol(context),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -262,7 +396,7 @@ class _ProjectDetailsSheet extends ConsumerWidget {
                         ),
                         Text(
                           project.packageId,
-                          style: const TextStyle(color: AppTheme.mutedText, fontSize: 13),
+                          style: TextStyle(color: AppTheme.textMuted(context), fontSize: 13),
                         ),
                       ],
                     ),
@@ -278,13 +412,10 @@ class _ProjectDetailsSheet extends ConsumerWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton.icon(
+                  ElevatedButton.icon(
                     onPressed: () {
                       Navigator.pop(context);
-                      showDialog(
-                        context: context,
-                        builder: (ctx) => ProjectCustomizationDialog(project: project),
-                      );
+                      onCustomize();
                     },
                     icon: const Icon(Icons.tune, size: 16),
                     label: const Text('Customize'),
@@ -292,39 +423,30 @@ class _ProjectDetailsSheet extends ConsumerWidget {
                   OutlinedButton.icon(
                     onPressed: () {
                       Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (ctx) => NativeCompatibilityScreen(project: project),
-                        ),
-                      );
+                      onPermissions();
                     },
-                    icon: const Icon(Icons.transform, size: 16),
-                    label: const Text('Native Conversion'),
+                    icon: const Icon(Icons.security, size: 16),
+                    label: const Text('Permissions'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () {
                       Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (ctx) => AiAnalysisScreen(project: project),
-                        ),
-                      );
+                      onBuild();
                     },
-                    icon: const Icon(Icons.psychology, size: 16),
-                    label: const Text('AI Permissions'),
+                    icon: const Icon(Icons.android, size: 16),
+                    label: const Text('Compile APK'),
                   ),
-                  ElevatedButton.icon(
+                  OutlinedButton.icon(
                     onPressed: () {
                       Navigator.pop(context);
-                      showDialog(
-                        context: context,
-                        builder: (ctx) => BuildStudioDialog(project: project),
-                      );
+                      onDelete();
                     },
-                    icon: const Icon(Icons.build_circle_outlined, size: 16),
-                    label: const Text('Compile APK/AAB'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.error,
+                      side: const BorderSide(color: AppTheme.error),
+                    ),
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('Delete'),
                   ),
                 ],
               ),
@@ -353,7 +475,7 @@ class _ProjectDetailsSheet extends ConsumerWidget {
                       itemBuilder: (context, idx) {
                         final file = files[idx];
                         IconData icon;
-                        Color color = AppTheme.mutedText;
+                        Color color = AppTheme.textMuted(context);
                         if (file.fileType == 'html') {
                           icon = Icons.html;
                           color = Colors.orange;
@@ -376,7 +498,7 @@ class _ProjectDetailsSheet extends ConsumerWidget {
                           title: Text(file.relativePath, style: const TextStyle(fontSize: 13)),
                           trailing: Text(
                             '${(file.sizeBytes / 1024).toStringAsFixed(1)} KB',
-                            style: const TextStyle(fontSize: 11, color: AppTheme.mutedText),
+                            style: TextStyle(fontSize: 11, color: AppTheme.textMuted(context)),
                           ),
                         );
                       },

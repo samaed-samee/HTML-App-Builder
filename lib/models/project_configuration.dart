@@ -162,6 +162,7 @@ class ProjectConfiguration {
 
   Map<String, dynamic> toDisplayConfigJson() {
     return {
+      'orientation': orientation,
       'displayMode': displayMode,
       'showStatusBar': showStatusBar,
       'statusBarColor': statusBarColor,

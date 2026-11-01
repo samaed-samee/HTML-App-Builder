@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_web_apkbuilder/core/database/app_database.dart';
@@ -30,6 +31,10 @@ void main() {
   });
 
   testWidgets('App renders Dashboard, navigation destinations, and metrics', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -64,7 +69,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Capacitor 8 Plugins'), findsOneWidget);
+    expect(find.text('Capacitor Plugins & APIs'), findsOneWidget);
     expect(find.text('Camera'), findsOneWidget);
     expect(find.text('Geolocation'), findsOneWidget);
 
@@ -74,8 +79,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Settings & Configuration'), findsOneWidget);
-    expect(find.text('G4F Gemini AI Configuration'), findsOneWidget);
-    expect(find.text('Optional AI API Token / Cake Token'), findsOneWidget);
+    expect(find.text('Settings & Preferences'), findsOneWidget);
+    expect(find.text('AI Permission Intelligence'), findsOneWidget);
+    expect(find.text('Optional AI Token / Cake Token'), findsOneWidget);
   });
 }

@@ -28,7 +28,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     // Verify Title
-    expect(find.text('HTML App Builder — App Icons'), findsOneWidget);
+    expect(find.text('Studio Launcher Icons'), findsOneWidget);
 
     // Verify all 3 options are listed
     expect(find.textContaining('Electric Fusion'), findsWidgets);
@@ -36,9 +36,8 @@ void main() {
     expect(find.textContaining('Prism Studio'), findsWidgets);
 
     // Verify badges and labels
-    expect(find.text('Squircle'), findsWidgets);
-    expect(find.text('Circle'), findsWidgets);
-    expect(find.text('Adaptive 108dp'), findsWidgets);
-    expect(find.text('Zero White Borders'), findsWidgets);
+    expect(find.text('Modern Indigo & Cyber Cyan'), findsOneWidget);
+    expect(find.text('Emerald Jade & Solar Gold'), findsOneWidget);
+    expect(find.text('Sunset Coral & Rose Gold'), findsOneWidget);
   });
 }

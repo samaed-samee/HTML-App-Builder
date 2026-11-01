@@ -67,6 +67,51 @@ void main() {
       expect(allStrings, contains('com.localbuilder.truthordare.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'));
       expect(allStrings, contains('com.localbuilder.truthordare.androidx-startup'));
     });
+
+    test('Injects configChanges and screenOrientation into AndroidManifest.xml', () {
+      final bytes = File('assets/runtime/capacitor_base_runtime.apk').readAsBytesSync();
+      final archive = ZipDecoder().decodeBytes(bytes);
+      final manifestEntry = archive.findFile('AndroidManifest.xml')!;
+      final manifestBytes = Uint8List.fromList(manifestEntry.content as List<int>);
+
+      final modified = AxmlModifier.modifyManifest(
+        sourceBytes: manifestBytes,
+        packageId: 'com.localbuilder.gamesuite',
+        versionCode: 1,
+        versionName: '1.0.0',
+        appName: 'Game Suite',
+        orientation: 'landscape',
+        approvedPermissions: ['android.permission.INTERNET'],
+      );
+
+      final byteData = ByteData.sublistView(modified);
+      final headerSize = byteData.getUint16(2, Endian.little);
+      int offset = headerSize;
+      final stringCount = byteData.getUint32(offset + 8, Endian.little);
+      final stringsStart = byteData.getUint32(offset + 20, Endian.little);
+
+      final allStrings = <String>[];
+      for (int i = 0; i < stringCount; i++) {
+        final strOffset = offset + stringsStart + byteData.getUint32(offset + 28 + (i * 4), Endian.little);
+        int p = strOffset;
+        int charLen = byteData.getUint16(p, Endian.little);
+        p += 2;
+        if ((charLen & 0x8000) != 0) {
+          charLen = ((charLen & 0x7FFF) << 16) | byteData.getUint16(p, Endian.little);
+          p += 2;
+        }
+        final units = <int>[];
+        for (int c = 0; c < charLen; c++) {
+          units.add(byteData.getUint16(p, Endian.little));
+          p += 2;
+        }
+        allStrings.add(String.fromCharCodes(units));
+      }
+
+      // configChanges and screenOrientation must be in the string pool
+      expect(allStrings, contains('configChanges'));
+      expect(allStrings, contains('screenOrientation'));
+    });
   });
 }
 

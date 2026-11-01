@@ -157,6 +157,7 @@ class AxmlModifier {
     required String versionName,
     required String appName,
     required List<String> approvedPermissions,
+    String orientation = 'unspecified',
   }) {
     final byteData = ByteData.sublistView(sourceBytes);
     final headerSize = byteData.getUint16(2, Endian.little);
@@ -222,6 +223,14 @@ class AxmlModifier {
         newStrings.add(perm);
       }
       permIndices[perm] = idx;
+    }
+
+    // Ensure configChanges and screenOrientation are in the StringPool
+    if (!newStrings.contains('configChanges')) {
+      newStrings.add('configChanges');
+    }
+    if (!newStrings.contains('screenOrientation')) {
+      newStrings.add('screenOrientation');
     }
 
     // 3. Serialize new UTF-16 StringPool
@@ -322,6 +331,65 @@ class AxmlModifier {
             // Omit unapproved permission START chunk
             keepCurrentTag = false;
           }
+        } else if (tagName == 'activity') {
+          final mData = ByteData.sublistView(cBytes);
+          final oldAttrCount = mData.getUint16(28, Endian.little);
+
+          final androidNsIdx = newStrings.indexOf('http://schemas.android.com/apk/res/android');
+          final configChangesNameIdx = newStrings.indexOf('configChanges');
+          final screenOrientationNameIdx = newStrings.indexOf('screenOrientation');
+
+          final newAttrBytes = BytesBuilder();
+          int addedAttrs = 0;
+
+          // 1. configChanges: prevent activity reload and HTML reset on rotation
+          if (configChangesNameIdx != -1 && androidNsIdx != -1) {
+            final attrData = ByteData(20);
+            attrData.setInt32(0, androidNsIdx, Endian.little);
+            attrData.setInt32(4, configChangesNameIdx, Endian.little);
+            attrData.setInt32(8, -1, Endian.little); // rawValue
+            attrData.setUint16(12, 0x0008, Endian.little); // size
+            attrData.setUint8(14, 0x00);
+            attrData.setUint8(15, 0x11); // TYPE_INT_HEX
+            attrData.setUint32(16, 0x00002FB4, Endian.little); // orientation|screenSize|keyboardHidden...
+            newAttrBytes.add(attrData.buffer.asUint8List());
+            addedAttrs++;
+          }
+
+          // 2. screenOrientation: landscape, portrait, or sensor/auto
+          if (screenOrientationNameIdx != -1 && androidNsIdx != -1) {
+            int orientVal = -1; // unspecified
+            if (orientation == 'landscape') {
+              orientVal = 0; // SCREEN_ORIENTATION_LANDSCAPE
+            } else if (orientation == 'portrait') {
+              orientVal = 1; // SCREEN_ORIENTATION_PORTRAIT
+            } else if (orientation == 'auto' || orientation == 'sensor') {
+              orientVal = 4; // SCREEN_ORIENTATION_SENSOR
+            }
+
+            final attrData = ByteData(20);
+            attrData.setInt32(0, androidNsIdx, Endian.little);
+            attrData.setInt32(4, screenOrientationNameIdx, Endian.little);
+            attrData.setInt32(8, -1, Endian.little); // rawValue
+            attrData.setUint16(12, 0x0008, Endian.little);
+            attrData.setUint8(14, 0x00);
+            attrData.setUint8(15, 0x10); // TYPE_INT_DEC
+            attrData.setInt32(16, orientVal, Endian.little);
+            newAttrBytes.add(attrData.buffer.asUint8List());
+            addedAttrs++;
+          }
+
+          final newChunkTotalSize = cSize + (addedAttrs * 20);
+          final updatedChunk = BytesBuilder();
+          updatedChunk.add(cBytes);
+          updatedChunk.add(newAttrBytes.toBytes());
+          final updatedChunkBytes = updatedChunk.toBytes();
+          final updatedView = ByteData.sublistView(updatedChunkBytes);
+          updatedView.setUint32(4, newChunkTotalSize, Endian.little);
+          updatedView.setUint16(28, oldAttrCount + addedAttrs, Endian.little);
+
+          keepCurrentTag = true;
+          chunks.add(updatedChunkBytes);
         } else {
           keepCurrentTag = true;
           chunks.add(cBytes);

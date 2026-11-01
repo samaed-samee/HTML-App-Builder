@@ -14,7 +14,7 @@ import '../domain/apk_installer_service.dart';
 import '../domain/apk_validator.dart';
 import '../domain/build_event.dart';
 import '../domain/local_build_engine.dart';
-import '../../customization/presentation/project_customization_dialog.dart';
+import '../../customization/presentation/project_customization_screen.dart';
 import 'build_diagnostics_dialog.dart';
 
 class BuildStudioDialog extends ConsumerStatefulWidget {
@@ -355,9 +355,9 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppTheme.darkCard,
+                    color: AppTheme.cardBg(context),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTheme.darkBorder),
+                    border: Border.all(color: AppTheme.borderCol(context)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -377,9 +377,11 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                           ),
                           TextButton.icon(
                             onPressed: () async {
-                              await showDialog(
-                                context: context,
-                                builder: (ctx) => ProjectCustomizationDialog(project: widget.project),
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (ctx) => ProjectCustomizationScreen(project: widget.project),
+                                ),
                               );
                               _loadProjectConfiguration();
                             },
@@ -530,9 +532,9 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppTheme.darkCard,
+                      color: AppTheme.cardBg(context),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppTheme.darkBorder),
+                      border: Border.all(color: AppTheme.borderCol(context)),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
