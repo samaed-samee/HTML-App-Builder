@@ -1,0 +1,444 @@
+import 'dart:typed_data';
+
+/// Metadata extracted from a compiled Android binary XML (AXML) manifest.
+class AxmlMetadata {
+  final String packageId;
+  final String appName;
+  final String versionName;
+  final int versionCode;
+  final List<String> permissions;
+
+  const AxmlMetadata({
+    required this.packageId,
+    required this.appName,
+    required this.versionName,
+    required this.versionCode,
+    required this.permissions,
+  });
+
+  @override
+  String toString() {
+    return 'AxmlMetadata(package: $packageId, appName: "$appName", version: $versionName ($versionCode), permissions: $permissions)';
+  }
+}
+
+/// Dynamic parser and binary editor for compiled Android binary XML (AXML) manifests.
+/// Enables full on-device customization of package ID, app name, version code,
+/// version name, and permissions without needing an Android SDK or Gradle on the phone.
+class AxmlModifier {
+  static const int _resXmlType = 0x0003;
+  static const int _resStringPoolType = 0x0001;
+  static const int _resXmlStartElement = 0x0102;
+  static const int _resXmlEndElement = 0x0103;
+
+  /// Inspects and parses metadata directly from compiled binary AndroidManifest.xml bytes.
+  static AxmlMetadata readManifestMetadata(Uint8List sourceBytes) {
+    if (sourceBytes.length < 8) {
+      throw FormatException('Invalid AXML file: too small (${sourceBytes.length} bytes)');
+    }
+
+    final byteData = ByteData.sublistView(sourceBytes);
+    final magic = byteData.getUint16(0, Endian.little);
+    if (magic != _resXmlType) {
+      throw FormatException('Invalid AXML magic: 0x${magic.toRadixString(16)} (expected 0x0003)');
+    }
+
+    final headerSize = byteData.getUint16(2, Endian.little);
+    int offset = headerSize;
+
+    // 1. Read StringPool
+    final poolType = byteData.getUint16(offset, Endian.little);
+    if (poolType != _resStringPoolType) {
+      throw FormatException('Expected StringPool at offset $offset');
+    }
+
+    final poolSize = byteData.getUint32(offset + 4, Endian.little);
+    final stringCount = byteData.getUint32(offset + 8, Endian.little);
+    final flags = byteData.getUint32(offset + 16, Endian.little);
+    final isUtf8 = (flags & (1 << 8)) != 0;
+    final stringsStart = byteData.getUint32(offset + 20, Endian.little);
+
+    final strings = <String>[];
+    for (int i = 0; i < stringCount; i++) {
+      final strOffset = offset + stringsStart + byteData.getUint32(offset + 28 + (i * 4), Endian.little);
+      strings.add(_readPoolString(byteData, strOffset, isUtf8));
+    }
+
+    // 2. Scan XML tags
+    String packageId = '';
+    String appName = '';
+    String versionName = '';
+    int versionCode = 0;
+    final permissions = <String>[];
+
+    int readOffset = headerSize + poolSize;
+    while (readOffset < sourceBytes.length) {
+      final cType = byteData.getUint16(readOffset, Endian.little);
+      final cSize = byteData.getUint32(readOffset + 4, Endian.little);
+
+      if (cType == _resXmlStartElement) {
+        final nameIdx = byteData.getInt32(readOffset + 20, Endian.little);
+        final tagName = (nameIdx >= 0 && nameIdx < strings.length) ? strings[nameIdx] : '';
+
+        final attrStart = byteData.getUint16(readOffset + 24, Endian.little);
+        final attrSize = byteData.getUint16(readOffset + 26, Endian.little);
+        final attrCount = byteData.getUint16(readOffset + 28, Endian.little);
+
+        if (tagName == 'manifest') {
+          for (int a = 0; a < attrCount; a++) {
+            final aOffset = readOffset + 16 + attrStart + (a * attrSize);
+            final aNameIdx = byteData.getInt32(aOffset + 4, Endian.little);
+            final aName = (aNameIdx >= 0 && aNameIdx < strings.length) ? strings[aNameIdx] : '';
+            final rawValIdx = byteData.getInt32(aOffset + 8, Endian.little);
+            final typedVal = byteData.getUint32(aOffset + 16, Endian.little);
+
+            if (aName == 'package') {
+              if (rawValIdx >= 0 && rawValIdx < strings.length) {
+                packageId = strings[rawValIdx];
+              }
+            } else if (aName == 'versionName') {
+              if (rawValIdx >= 0 && rawValIdx < strings.length) {
+                versionName = strings[rawValIdx];
+              }
+            } else if (aName == 'versionCode') {
+              versionCode = typedVal;
+            }
+          }
+        } else if (tagName == 'application') {
+          for (int a = 0; a < attrCount; a++) {
+            final aOffset = readOffset + 16 + attrStart + (a * attrSize);
+            final aNameIdx = byteData.getInt32(aOffset + 4, Endian.little);
+            final aName = (aNameIdx >= 0 && aNameIdx < strings.length) ? strings[aNameIdx] : '';
+            final rawValIdx = byteData.getInt32(aOffset + 8, Endian.little);
+
+            if (aName == 'label') {
+              if (rawValIdx >= 0 && rawValIdx < strings.length) {
+                appName = strings[rawValIdx];
+              }
+            }
+          }
+        } else if (tagName == 'uses-permission') {
+          for (int a = 0; a < attrCount; a++) {
+            final aOffset = readOffset + 16 + attrStart + (a * attrSize);
+            final aNameIdx = byteData.getInt32(aOffset + 4, Endian.little);
+            final aName = (aNameIdx >= 0 && aNameIdx < strings.length) ? strings[aNameIdx] : '';
+            final rawValIdx = byteData.getInt32(aOffset + 8, Endian.little);
+
+            if (aName == 'name') {
+              if (rawValIdx >= 0 && rawValIdx < strings.length) {
+                permissions.add(strings[rawValIdx]);
+              }
+            }
+          }
+        }
+      }
+
+      readOffset += cSize;
+    }
+
+    return AxmlMetadata(
+      packageId: packageId,
+      appName: appName,
+      versionName: versionName,
+      versionCode: versionCode,
+      permissions: permissions,
+    );
+  }
+
+  /// Transforms a compiled binary AndroidManifest.xml:
+  /// - Sets the package name and updates dynamic authorities/permissions
+  /// - Sets the version code and version name
+  /// - Sets the application launcher label (app name)
+  /// - Replaces or inserts approved `<uses-permission>` elements
+  static Uint8List modifyManifest({
+    required Uint8List sourceBytes,
+    required String packageId,
+    required int versionCode,
+    required String versionName,
+    required String appName,
+    required List<String> approvedPermissions,
+  }) {
+    final byteData = ByteData.sublistView(sourceBytes);
+    final headerSize = byteData.getUint16(2, Endian.little);
+
+    // 1. Read existing StringPool
+    int offset = headerSize;
+    final chunkType = byteData.getUint16(offset, Endian.little);
+    if (chunkType != _resStringPoolType) {
+      throw FormatException('First chunk must be StringPool (type 0x0001), got 0x${chunkType.toRadixString(16)}');
+    }
+
+    final oldPoolSize = byteData.getUint32(offset + 4, Endian.little);
+    final oldStringCount = byteData.getUint32(offset + 8, Endian.little);
+    final flags = byteData.getUint32(offset + 16, Endian.little);
+    final isUtf8 = (flags & (1 << 8)) != 0;
+    final oldStringsStart = byteData.getUint32(offset + 20, Endian.little);
+
+    final oldStrings = <String>[];
+    for (int i = 0; i < oldStringCount; i++) {
+      final strOffset = offset + oldStringsStart + byteData.getUint32(offset + 28 + (i * 4), Endian.little);
+      oldStrings.add(_readPoolString(byteData, strOffset, isUtf8));
+    }
+
+    // 2. Build new strings list
+    final newStrings = List<String>.from(oldStrings);
+
+    // Identify old package prefix, version, and app name
+    String oldPackagePrefix = 'com.localbuilder.webapp';
+    for (final s in oldStrings) {
+      if (s.contains('.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')) {
+        oldPackagePrefix = s.replaceAll('.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION', '');
+        break;
+      }
+    }
+
+    for (int i = 0; i < newStrings.length; i++) {
+      final s = newStrings[i];
+      if (s == oldPackagePrefix) {
+        newStrings[i] = packageId;
+      } else if (s == '$oldPackagePrefix.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION' ||
+          s.endsWith('.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')) {
+        newStrings[i] = '$packageId.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION';
+      } else if (s == '$oldPackagePrefix.androidx-startup' ||
+          s.endsWith('.androidx-startup')) {
+        newStrings[i] = '$packageId.androidx-startup';
+      } else if (s == '1.0.0') {
+        newStrings[i] = versionName;
+      } else if (s == 'Local Web App' || s == 'HTML Web App') {
+        newStrings[i] = appName;
+      }
+      // Note: We intentionally do NOT rename the compiled activity class (com.localbuilder.webapp.MainActivity).
+      // The Java/Kotlin bytecode in classes.dex has the compiled class com.localbuilder.webapp.MainActivity.
+      // In Android, manifest package="<packageId>" defines the application ID, while <activity android:name="...">
+      // can reference any class in DEX. Keeping it matching classes.dex avoids ClassNotFoundException.
+    }
+
+    // Register approved permissions in the StringPool
+    final permIndices = <String, int>{};
+    for (final perm in approvedPermissions) {
+      int idx = newStrings.indexOf(perm);
+      if (idx == -1) {
+        idx = newStrings.length;
+        newStrings.add(perm);
+      }
+      permIndices[perm] = idx;
+    }
+
+    // 3. Serialize new UTF-16 StringPool
+    final strOffsets = <int>[];
+    final strDataBytes = BytesBuilder();
+    for (final str in newStrings) {
+      strOffsets.add(strDataBytes.length);
+      final len = str.length;
+      final lenBytes = ByteData(2)..setUint16(0, len, Endian.little);
+      strDataBytes.add(lenBytes.buffer.asUint8List());
+      for (int c = 0; c < len; c++) {
+        final charByte = ByteData(2)..setUint16(0, str.codeUnitAt(c), Endian.little);
+        strDataBytes.add(charByte.buffer.asUint8List());
+      }
+      // 2-byte null terminator
+      strDataBytes.add([0x00, 0x00]);
+    }
+
+    // 4-byte alignment
+    while (strDataBytes.length % 4 != 0) {
+      strDataBytes.addByte(0x00);
+    }
+
+    final newStringsData = strDataBytes.toBytes();
+    final newHeaderStringsStart = 28 + (newStrings.length * 4);
+    final newPoolTotalSize = newHeaderStringsStart + newStringsData.length;
+
+    final newPoolHeader = ByteData(28);
+    newPoolHeader.setUint16(0, _resStringPoolType, Endian.little);
+    newPoolHeader.setUint16(2, 0x001C, Endian.little); // Header size
+    newPoolHeader.setUint32(4, newPoolTotalSize, Endian.little);
+    newPoolHeader.setUint32(8, newStrings.length, Endian.little);
+    newPoolHeader.setUint32(12, 0, Endian.little); // styleCount = 0
+    newPoolHeader.setUint32(16, 0, Endian.little); // flags = UTF-16
+    newPoolHeader.setUint32(20, newHeaderStringsStart, Endian.little);
+    newPoolHeader.setUint32(24, 0, Endian.little); // stylesStart = 0
+
+    final newPoolBytes = BytesBuilder();
+    newPoolBytes.add(newPoolHeader.buffer.asUint8List());
+    for (final off in strOffsets) {
+      final offData = ByteData(4)..setUint32(0, off, Endian.little);
+      newPoolBytes.add(offData.buffer.asUint8List());
+    }
+    newPoolBytes.add(newStringsData);
+
+    // 4. Read remaining chunks
+    int readOffset = headerSize + oldPoolSize;
+    final chunks = <Uint8List>[];
+
+    Uint8List? usesPermStartTemplate;
+    Uint8List? usesPermEndTemplate;
+    final existingPermsFound = <String>{};
+    bool keepCurrentTag = true;
+
+    while (readOffset < sourceBytes.length) {
+      final cType = byteData.getUint16(readOffset, Endian.little);
+      final cSize = byteData.getUint32(readOffset + 4, Endian.little);
+      final cBytes = Uint8List.fromList(sourceBytes.sublist(readOffset, readOffset + cSize));
+
+      if (cType == _resXmlStartElement) {
+        final nameIdx = ByteData.sublistView(cBytes).getInt32(20, Endian.little);
+        final tagName = (nameIdx >= 0 && nameIdx < oldStrings.length) ? oldStrings[nameIdx] : '';
+
+        if (tagName == 'manifest') {
+          // Update versionCode in manifest attributes
+          final mData = ByteData.sublistView(cBytes);
+          final attrStart = mData.getUint16(24, Endian.little);
+          final attrSize = mData.getUint16(26, Endian.little);
+          final attrCount = mData.getUint16(28, Endian.little);
+
+          for (int a = 0; a < attrCount; a++) {
+            final aOffset = 16 + attrStart + (a * attrSize);
+            final aNameIdx = mData.getInt32(aOffset + 4, Endian.little);
+            final aName = (aNameIdx >= 0 && aNameIdx < oldStrings.length) ? oldStrings[aNameIdx] : '';
+            if (aName == 'versionCode') {
+              mData.setUint32(aOffset + 16, versionCode, Endian.little);
+            }
+          }
+          keepCurrentTag = true;
+          chunks.add(cBytes);
+        } else if (tagName == 'uses-permission') {
+          usesPermStartTemplate ??= Uint8List.fromList(cBytes);
+          // Read permission name from attribute
+          final pData = ByteData.sublistView(cBytes);
+          final attrStart = pData.getUint16(24, Endian.little);
+          final pOffset = 16 + attrStart;
+          final pValIdx = pData.getInt32(pOffset + 8, Endian.little);
+          final pName = (pValIdx >= 0 && pValIdx < oldStrings.length) ? oldStrings[pValIdx] : '';
+
+          // Keep internal signature permissions (e.g. DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)
+          final isInternalPermission = pName.contains('DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION');
+
+          if (isInternalPermission || approvedPermissions.contains(pName)) {
+            existingPermsFound.add(pName);
+            keepCurrentTag = true;
+            chunks.add(cBytes);
+          } else {
+            // Omit unapproved permission START chunk
+            keepCurrentTag = false;
+          }
+        } else {
+          keepCurrentTag = true;
+          chunks.add(cBytes);
+        }
+      } else if (cType == _resXmlEndElement) {
+        final nameIdx = ByteData.sublistView(cBytes).getInt32(20, Endian.little);
+        final tagName = (nameIdx >= 0 && nameIdx < oldStrings.length) ? oldStrings[nameIdx] : '';
+
+        if (tagName == 'uses-permission') {
+          usesPermEndTemplate ??= Uint8List.fromList(cBytes);
+          // Only add matching END tag if the START tag was kept!
+          if (keepCurrentTag) {
+            chunks.add(cBytes);
+          }
+          keepCurrentTag = true;
+        } else {
+          chunks.add(cBytes);
+        }
+      } else {
+        chunks.add(cBytes);
+      }
+
+      readOffset += cSize;
+    }
+
+    // 5. Insert new <uses-permission> tags for approved permissions not yet in manifest
+    int insertIndex = -1;
+    for (int i = 0; i < chunks.length; i++) {
+      final c = chunks[i];
+      final cType = ByteData.sublistView(c).getUint16(0, Endian.little);
+      if (cType == _resXmlStartElement) {
+        final nameIdx = ByteData.sublistView(c).getInt32(20, Endian.little);
+        final tagName = (nameIdx >= 0 && nameIdx < oldStrings.length) ? oldStrings[nameIdx] : '';
+        if (tagName == 'application') {
+          insertIndex = i;
+          break;
+        }
+      }
+    }
+
+    if (insertIndex != -1 && usesPermStartTemplate != null && usesPermEndTemplate != null) {
+      final addedChunks = <Uint8List>[];
+      for (final perm in approvedPermissions) {
+        if (existingPermsFound.contains(perm)) continue;
+
+        final permIdx = permIndices[perm]!;
+
+        // Clone start tag
+        final newStart = Uint8List.fromList(usesPermStartTemplate);
+        final newStartData = ByteData.sublistView(newStart);
+        // Attribute 0 value offset: 16 + attrStart(20) = 36
+        // rawValue is at 36 + 8 = 44
+        // typedValue.data is at 36 + 16 = 52
+        newStartData.setInt32(44, permIdx, Endian.little);
+        newStartData.setInt32(52, permIdx, Endian.little);
+
+        // Clone end tag
+        final newEnd = Uint8List.fromList(usesPermEndTemplate);
+
+        addedChunks.add(newStart);
+        addedChunks.add(newEnd);
+      }
+      chunks.insertAll(insertIndex, addedChunks);
+    }
+
+    // 6. Assemble final binary XML
+    final totalFileSize = 8 + newPoolBytes.length + chunks.fold<int>(0, (sum, c) => sum + c.length);
+
+    final fileHeader = ByteData(8);
+    fileHeader.setUint16(0, _resXmlType, Endian.little);
+    fileHeader.setUint16(2, 0x0008, Endian.little);
+    fileHeader.setUint32(4, totalFileSize, Endian.little);
+
+    final finalResult = BytesBuilder();
+    finalResult.add(fileHeader.buffer.asUint8List());
+    finalResult.add(newPoolBytes.toBytes());
+    for (final c in chunks) {
+      finalResult.add(c);
+    }
+
+    return finalResult.toBytes();
+  }
+
+  static String _readPoolString(ByteData byteData, int offset, bool isUtf8) {
+    int p = offset;
+    if (isUtf8) {
+      int len = byteData.getUint8(p);
+      p++;
+      if ((len & 0x80) != 0) {
+        len = ((len & 0x7F) << 8) | byteData.getUint8(p);
+        p++;
+      }
+      int byteLen = byteData.getUint8(p);
+      p++;
+      if ((byteLen & 0x80) != 0) {
+        byteLen = ((byteLen & 0x7F) << 8) | byteData.getUint8(p);
+        p++;
+      }
+      final units = <int>[];
+      for (int c = 0; c < byteLen; c++) {
+        units.add(byteData.getUint8(p));
+        p++;
+      }
+      return String.fromCharCodes(units);
+    } else {
+      int charLen = byteData.getUint16(p, Endian.little);
+      p += 2;
+      if ((charLen & 0x8000) != 0) {
+        charLen = ((charLen & 0x7FFF) << 16) | byteData.getUint16(p, Endian.little);
+        p += 2;
+      }
+      final units = <int>[];
+      for (int c = 0; c < charLen; c++) {
+        units.add(byteData.getUint16(p, Endian.little));
+        p += 2;
+      }
+      return String.fromCharCodes(units);
+    }
+  }
+}

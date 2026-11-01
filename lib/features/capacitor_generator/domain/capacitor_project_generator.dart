@@ -1,0 +1,547 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:path/path.dart' as p;
+import '../../../core/filesystem/file_storage_service.dart';
+import '../../../models/project.dart';
+import '../../../models/project_configuration.dart';
+import '../../permission_manager/domain/android_permission_registry.dart';
+import '../../plugin_manager/domain/plugin_model.dart';
+
+/// Result of generating a Capacitor 8 native Android project.
+class GenerationResult {
+  final Directory projectDir;
+  final Directory wwwDir;
+  final Directory androidDir;
+  final File manifestFile;
+  final File capacitorConfigFile;
+  final List<String> copiedFiles;
+  final List<String> warnings;
+
+  const GenerationResult({
+    required this.projectDir,
+    required this.wwwDir,
+    required this.androidDir,
+    required this.manifestFile,
+    required this.capacitorConfigFile,
+    required this.copiedFiles,
+    this.warnings = const [],
+  });
+}
+
+/// Generates production-ready Capacitor 8 native Android projects on-device.
+class CapacitorProjectGenerator {
+  final FileStorageService _fileStorageService;
+
+  CapacitorProjectGenerator({FileStorageService? fileStorageService})
+      : _fileStorageService = fileStorageService ?? FileStorageService();
+
+  /// Assembles the complete Capacitor 8 project structure.
+  Future<GenerationResult> generateProject({
+    required Project project,
+    required ProjectConfiguration configuration,
+    required List<String> approvedPermissions,
+    required List<CapacitorPluginModel> activePlugins,
+  }) async {
+    final capDir = await _fileStorageService.getProjectCapacitorDir(project.id);
+    final warnings = <String>[];
+    final copiedFiles = <String>[];
+
+    // Clean previous output if exists
+    if (await capDir.exists()) {
+      await capDir.delete(recursive: true);
+    }
+    await capDir.create(recursive: true);
+
+    // 1. Create www directory and copy web assets
+    final wwwDir = Directory(p.join(capDir.path, 'www'));
+    await wwwDir.create(recursive: true);
+
+    final sourceDir = Directory(
+      project.webRootPath.isNotEmpty
+          ? p.join(project.sourcePath, project.webRootPath)
+          : project.sourcePath,
+    );
+
+    if (await sourceDir.exists()) {
+      await for (final entity in sourceDir.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          final rel = p.relative(entity.path, from: sourceDir.path);
+          final dest = File(p.join(wwwDir.path, rel));
+          await dest.parent.create(recursive: true);
+          await entity.copy(dest.path);
+          copiedFiles.add(rel);
+        }
+      }
+    }
+
+    // Ensure fallback index.html exists in www if empty
+    final destIndex = File(p.join(wwwDir.path, 'index.html'));
+    if (!await destIndex.exists()) {
+      await destIndex.writeAsString('''<!DOCTYPE html>
+<html>
+<head><title>${configuration.appName}</title></head>
+<body><h1>${configuration.appName}</h1></body>
+</html>''');
+      copiedFiles.add('index.html');
+    }
+
+    // Write app_display_config.json into wwwDir
+    final displayConfigFile = File(p.join(wwwDir.path, 'app_display_config.json'));
+    await displayConfigFile.writeAsString(jsonEncode(configuration.toDisplayConfigJson()));
+    copiedFiles.add('app_display_config.json');
+
+    // Write app_permissions_config.json into wwwDir for runtime onboarding & explanation
+    final permConfigFile = File(p.join(wwwDir.path, 'app_permissions_config.json'));
+    final explanations = <String, String>{
+      'android.permission.RECORD_AUDIO': 'Microphone: Needed for audio recording and voice input.',
+      'android.permission.CAMERA': 'Camera: Needed for taking photos and live video stream.',
+      'android.permission.ACCESS_FINE_LOCATION': 'Location: Needed for GPS and location-based features.',
+      'android.permission.ACCESS_COARSE_LOCATION': 'Location: Needed for approximate location services.',
+      'android.permission.POST_NOTIFICATIONS': 'Notifications: Needed to deliver important updates.',
+      'android.permission.READ_MEDIA_IMAGES': 'Photos: Needed to select photos and images from your device.',
+      'android.permission.READ_EXTERNAL_STORAGE': 'Storage: Needed to access files and media.',
+      'android.permission.VIBRATE': 'Haptics: Needed for tactile feedback.',
+    };
+    final permConfig = {
+      'approvedPermissions': approvedPermissions,
+      'explanations': explanations,
+      'requiresOnboarding': configuration.requestPermissionsAtStartup &&
+          approvedPermissions.any((p) =>
+              p.contains('RECORD_AUDIO') || p.contains('CAMERA') || p.contains('LOCATION') || p.contains('POST_NOTIFICATIONS')),
+      'requestPermissionsAtStartup': configuration.requestPermissionsAtStartup,
+      'requestPermissionsOnFeature': configuration.requestPermissionsOnFeature,
+      'showPermissionRationale': configuration.showPermissionRationale,
+      'allowManualPermissionRetry': configuration.allowManualPermissionRetry,
+    };
+    await permConfigFile.writeAsString(jsonEncode(permConfig));
+    copiedFiles.add('app_permissions_config.json');
+
+    // 2. Generate package.json with Capacitor 8 dependencies
+    final packageJsonFile = File(p.join(capDir.path, 'package.json'));
+    final dependencies = <String, String>{
+      '@capacitor/core': '^8.0.0',
+      '@capacitor/android': '^8.0.0',
+    };
+    for (final plugin in activePlugins.where((p) => p.isEnabled)) {
+      dependencies[plugin.packageName] = plugin.version;
+    }
+
+    final packageJsonContent = const JsonEncoder.withIndent('  ').convert({
+      'name': configuration.appName.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '').toLowerCase(),
+      'version': configuration.versionName,
+      'private': true,
+      'dependencies': dependencies,
+    });
+    await packageJsonFile.writeAsString(packageJsonContent);
+
+    // 3. Generate capacitor.config.ts & capacitor.config.json
+    final capConfigTsFile = File(p.join(capDir.path, 'capacitor.config.ts'));
+    final capConfigTs = '''import type { CapacitorConfig } from '@capacitor/cli';
+
+const config: CapacitorConfig = {
+  appId: '${configuration.packageId}',
+  appName: '${configuration.appName}',
+  webDir: 'www',
+  server: {
+    androidScheme: 'https'
+  }
+};
+
+export default config;
+''';
+    await capConfigTsFile.writeAsString(capConfigTs);
+
+    final capConfigJsonFile = File(p.join(capDir.path, 'capacitor.config.json'));
+    await capConfigJsonFile.writeAsString(
+      const JsonEncoder.withIndent('  ').convert({
+        'appId': configuration.packageId,
+        'appName': configuration.appName,
+        'webDir': 'www',
+        'server': {'androidScheme': 'https'},
+      }),
+    );
+
+    // 4. Generate Android native project structure
+    final androidDir = Directory(p.join(capDir.path, 'android'));
+    final appSrcMain = Directory(p.join(androidDir.path, 'app', 'src', 'main'));
+    final resValues = Directory(p.join(appSrcMain.path, 'res', 'values'));
+    final packagePath = configuration.packageId.replaceAll('.', '/');
+    final javaSrcDir = Directory(p.join(appSrcMain.path, 'java', packagePath));
+
+    await resValues.create(recursive: true);
+    await javaSrcDir.create(recursive: true);
+
+    // android assets/public/app_display_config.json
+    final androidAssetsPublic = Directory(p.join(appSrcMain.path, 'assets', 'public'));
+    await androidAssetsPublic.create(recursive: true);
+    final androidDisplayConfigFile = File(p.join(androidAssetsPublic.path, 'app_display_config.json'));
+    await androidDisplayConfigFile.writeAsString(jsonEncode(configuration.toDisplayConfigJson()));
+
+    // AndroidManifest.xml
+    final manifestFile = File(p.join(appSrcMain.path, 'AndroidManifest.xml'));
+    final manifestContent = _generateAndroidManifest(
+      configuration: configuration,
+      approvedPermissions: approvedPermissions,
+      activePlugins: activePlugins,
+    );
+    await manifestFile.writeAsString(manifestContent);
+
+    // strings.xml
+    final stringsFile = File(p.join(resValues.path, 'strings.xml'));
+    await stringsFile.writeAsString('''<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">${configuration.appName}</string>
+    <string name="title_activity_main">${configuration.appName}</string>
+    <string name="package_name">${configuration.packageId}</string>
+</resources>
+''');
+
+    // styles.xml
+    final stylesFile = File(p.join(resValues.path, 'styles.xml'));
+    await stylesFile.writeAsString('''<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
+        <item name="colorPrimary">#0284C7</item>
+        <item name="colorPrimaryDark">#0F172A</item>
+        <item name="colorAccent">#38BDF8</item>
+    </style>
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">#0F172A</item>
+    </style>
+</resources>
+''');
+
+    // MainActivity.java with native Display Mode and System Bar support
+    final mainActivityFile = File(p.join(javaSrcDir.path, 'MainActivity.java'));
+    await mainActivityFile.writeAsString('''package ${configuration.packageId};
+
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.BridgeActivity;
+import org.json.JSONObject;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
+public class MainActivity extends BridgeActivity {
+    private String displayMode = "${configuration.displayMode}";
+    private boolean showStatusBar = ${configuration.showStatusBar};
+    private String statusBarColor = "${configuration.statusBarColor}";
+    private String statusBarIconColor = "${configuration.statusBarIconColor}";
+    private boolean showNavigationBar = ${configuration.showNavigationBar};
+    private String navigationBarColor = "${configuration.navigationBarColor}";
+    private String navigationBarIconColor = "${configuration.navigationBarIconColor}";
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        loadDisplayConfig();
+        applyDisplaySettings();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyDisplaySettings();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyDisplaySettings();
+        }
+    }
+
+    private void loadDisplayConfig() {
+        try {
+            InputStream is = getAssets().open("public/app_display_config.json");
+            int size = is.available();
+            byte[] buffer = new byte[size];
+            is.read(buffer);
+            is.close();
+            String jsonStr = new String(buffer, StandardCharsets.UTF_8);
+            JSONObject json = new JSONObject(jsonStr);
+
+            displayMode = json.optString("displayMode", displayMode);
+            showStatusBar = json.optBoolean("showStatusBar", showStatusBar);
+            statusBarColor = json.optString("statusBarColor", statusBarColor);
+            statusBarIconColor = json.optString("statusBarIconColor", statusBarIconColor);
+            showNavigationBar = json.optBoolean("showNavigationBar", showNavigationBar);
+            navigationBarColor = json.optString("navigationBarColor", navigationBarColor);
+            navigationBarIconColor = json.optString("navigationBarIconColor", navigationBarIconColor);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void applyDisplaySettings() {
+        Window window = getWindow();
+        if (window == null) return;
+        View decorView = window.getDecorView();
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+
+        boolean hideStatus = false;
+        boolean hideNav = false;
+
+        if ("fullscreen".equalsIgnoreCase(displayMode)) {
+            hideStatus = true;
+            hideNav = true;
+        } else if ("custom".equalsIgnoreCase(displayMode)) {
+            hideStatus = !showStatusBar;
+            hideNav = !showNavigationBar;
+        } else {
+            hideStatus = false;
+            hideNav = false;
+        }
+
+        if (controller != null) {
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+
+            if (hideStatus) {
+                controller.hide(WindowInsetsCompat.Type.statusBars());
+            } else {
+                controller.show(WindowInsetsCompat.Type.statusBars());
+            }
+
+            if (hideNav) {
+                controller.hide(WindowInsetsCompat.Type.navigationBars());
+            } else {
+                controller.show(WindowInsetsCompat.Type.navigationBars());
+            }
+        }
+
+        boolean isTransparentStatus = "transparent".equalsIgnoreCase(statusBarColor) || "#00000000".equals(statusBarColor);
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+
+        int statusColorInt = parseColor(statusBarColor, Color.parseColor("#212121"));
+        int navColorInt = parseColor(navigationBarColor, Color.parseColor("#212121"));
+
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(statusColorInt);
+            final boolean finalHideStatus = hideStatus;
+            final boolean finalHideNav = hideNav;
+            final boolean finalIsTransparent = isTransparentStatus;
+            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
+                Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+                int topPadding = (finalHideStatus || finalIsTransparent) ? 0 : insets.top;
+                int bottomPadding = finalHideNav ? 0 : insets.bottom;
+                v.setPadding(insets.left, topPadding, insets.right, bottomPadding);
+                return windowInsets;
+            });
+        }
+
+        try {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+
+            if (!hideStatus) {
+                window.setStatusBarColor(statusColorInt);
+
+                if (controller != null) {
+                    boolean darkIcons;
+                    if ("dark".equalsIgnoreCase(statusBarIconColor)) {
+                        darkIcons = true;
+                    } else if ("light".equalsIgnoreCase(statusBarIconColor)) {
+                        darkIcons = false;
+                    } else {
+                        darkIcons = isBrightColor(statusColorInt);
+                    }
+                    controller.setAppearanceLightStatusBars(darkIcons);
+                }
+            }
+
+            if (!hideNav) {
+                window.setNavigationBarColor(navColorInt);
+
+                if (controller != null) {
+                    boolean darkIcons;
+                    if ("dark".equalsIgnoreCase(navigationBarIconColor)) {
+                        darkIcons = true;
+                    } else if ("light".equalsIgnoreCase(navigationBarIconColor)) {
+                        darkIcons = false;
+                    } else {
+                        darkIcons = isBrightColor(navColorInt);
+                    }
+                    controller.setAppearanceLightNavigationBars(darkIcons);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private int parseColor(String hex, int fallback) {
+        if (hex == null || hex.trim().isEmpty()) return fallback;
+        try {
+            String clean = hex.trim();
+            if (clean.equalsIgnoreCase("transparent")) return Color.TRANSPARENT;
+            if (!clean.startsWith("#")) clean = "#" + clean;
+            return Color.parseColor(clean);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private boolean isBrightColor(int color) {
+        if (Color.alpha(color) < 50) return false;
+        int r = Color.red(color);
+        int g = Color.green(color);
+        int b = Color.blue(color);
+        double luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+        return luminance > 0.5;
+    }
+}
+''');
+
+    // android/gradle.properties
+    final gradlePropertiesFile = File(p.join(androidDir.path, 'gradle.properties'));
+    await gradlePropertiesFile.writeAsString('''org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m
+android.useAndroidX=true
+android.enableJetifier=true
+android.suppressUnsupportedCompileSdk=35
+''');
+
+    // android/settings.gradle
+    final settingsGradleFile = File(p.join(androidDir.path, 'settings.gradle'));
+    await settingsGradleFile.writeAsString('''include ':app'
+rootProject.name = "${configuration.appName.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '')}"
+''');
+
+    // android/build.gradle
+    final rootGradleFile = File(p.join(androidDir.path, 'build.gradle'));
+    await rootGradleFile.writeAsString('''buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.2.2'
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+''');
+
+    // app/build.gradle
+    final appGradleFile = File(p.join(androidDir.path, 'app', 'build.gradle'));
+    await appGradleFile.writeAsString('''apply plugin: 'com.android.application'
+
+android {
+    namespace "${configuration.packageId}"
+    compileSdkVersion 35
+    defaultConfig {
+        applicationId "${configuration.packageId}"
+        minSdkVersion 22
+        targetSdkVersion 35
+        versionCode ${configuration.versionCode}
+        versionName "${configuration.versionName}"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}
+''');
+
+    return GenerationResult(
+      projectDir: capDir,
+      wwwDir: wwwDir,
+      androidDir: androidDir,
+      manifestFile: manifestFile,
+      capacitorConfigFile: capConfigTsFile,
+      copiedFiles: copiedFiles,
+      warnings: warnings,
+    );
+  }
+
+  String _generateAndroidManifest({
+    required ProjectConfiguration configuration,
+    required List<String> approvedPermissions,
+    required List<CapacitorPluginModel> activePlugins,
+  }) {
+    final permissionsBuffer = StringBuffer();
+
+    // Default internet permission
+    permissionsBuffer.writeln('    <uses-permission android:name="android.permission.INTERNET" />');
+
+    // Add approved user permissions
+    final cleanApproved = approvedPermissions.toSet();
+    cleanApproved.remove('android.permission.INTERNET');
+
+    for (final perm in cleanApproved) {
+      permissionsBuffer.writeln('    ${AndroidPermissionRegistry.generateManifestTag(perm)}');
+    }
+
+    // Hardware features from active plugins
+    final featuresBuffer = StringBuffer();
+    for (final plugin in activePlugins.where((p) => p.isEnabled)) {
+      for (final tag in plugin.manifestTags) {
+        featuresBuffer.writeln('    $tag');
+      }
+    }
+
+    String orientationAttr = '';
+    if (configuration.orientation == 'portrait') {
+      orientationAttr = 'android:screenOrientation="portrait"';
+    } else if (configuration.orientation == 'landscape') {
+      orientationAttr = 'android:screenOrientation="landscape"';
+    }
+
+    return '''<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+$permissionsBuffer
+$featuresBuffer
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme.NoActionBar">
+
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:name="${configuration.packageId}.MainActivity"
+            android:label="@string/title_activity_main"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:launchMode="singleTask"
+            $orientationAttr
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+        </activity>
+
+    </application>
+
+</manifest>
+''';
+  }
+}
+

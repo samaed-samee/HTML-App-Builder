@@ -1,0 +1,188 @@
+import 'plugin_model.dart';
+
+/// Pre-indexed Capacitor 8 plugins with exact Android permissions and manifest tags.
+class BuiltinPlugins {
+  static const String capacitorVersion = '^8.0.0';
+
+  static final List<CapacitorPluginModel> list = [
+    const CapacitorPluginModel(
+      id: 'camera',
+      name: 'Camera',
+      packageName: '@capacitor/camera',
+      version: capacitorVersion,
+      description: 'Provides photo capture, video recording, and photo library access.',
+      requiredPermissions: [
+        'android.permission.CAMERA',
+        'android.permission.READ_MEDIA_IMAGES',
+        'android.permission.READ_EXTERNAL_STORAGE',
+      ],
+      manifestTags: [
+        '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+      ],
+      minAndroidApi: 22,
+    ),
+    const CapacitorPluginModel(
+      id: 'filesystem',
+      name: 'Filesystem',
+      packageName: '@capacitor/filesystem',
+      version: capacitorVersion,
+      description: 'Provides access to device directories, file reads, writes, and file management.',
+      requiredPermissions: [
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+      ],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'geolocation',
+      name: 'Geolocation',
+      packageName: '@capacitor/geolocation',
+      version: capacitorVersion,
+      description: 'Provides current GPS location coordinates and location tracking.',
+      requiredPermissions: [
+        'android.permission.ACCESS_COARSE_LOCATION',
+        'android.permission.ACCESS_FINE_LOCATION',
+      ],
+      manifestTags: [
+        '<uses-feature android:name="android.hardware.location.gps" android:required="false" />',
+      ],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'local_notifications',
+      name: 'Local Notifications',
+      packageName: '@capacitor/local-notifications',
+      version: capacitorVersion,
+      description: 'Schedules and manages local push and status bar notifications.',
+      requiredPermissions: [
+        'android.permission.POST_NOTIFICATIONS',
+        'android.permission.SCHEDULE_EXACT_ALARM',
+      ],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'share',
+      name: 'Share',
+      packageName: '@capacitor/share',
+      version: capacitorVersion,
+      description: 'Triggers native Android system share dialog for text, URLs, and files.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'device',
+      name: 'Device',
+      packageName: '@capacitor/device',
+      version: capacitorVersion,
+      description: 'Exposes device model, OS version, battery status, and hardware identifiers.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'haptics',
+      name: 'Haptics',
+      packageName: '@capacitor/haptics',
+      version: capacitorVersion,
+      description: 'Provides tactile feedback and vibration patterns.',
+      requiredPermissions: [
+        'android.permission.VIBRATE',
+      ],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'browser',
+      name: 'Browser',
+      packageName: '@capacitor/browser',
+      version: capacitorVersion,
+      description: 'Opens URLs in in-app Chrome Custom Tabs with customizable toolbar styling.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'network',
+      name: 'Network',
+      packageName: '@capacitor/network',
+      version: capacitorVersion,
+      description: 'Monitors device internet connectivity and cellular / WiFi status.',
+      requiredPermissions: [
+        'android.permission.ACCESS_NETWORK_STATE',
+      ],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'status_bar',
+      name: 'Status Bar',
+      packageName: '@capacitor/status-bar',
+      version: capacitorVersion,
+      description: 'Customizes Android status bar color, visibility, and light/dark icon styling.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'splash_screen',
+      name: 'Splash Screen',
+      packageName: '@capacitor/splash-screen',
+      version: capacitorVersion,
+      description: 'Controls launch screen display timing, animations, and dismissal.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'keyboard',
+      name: 'Keyboard',
+      packageName: '@capacitor/keyboard',
+      version: capacitorVersion,
+      description: 'Manages soft input display, resize mode, and keyboard height events.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'clipboard',
+      name: 'Clipboard',
+      packageName: '@capacitor/clipboard',
+      version: capacitorVersion,
+      description: 'Reads and writes text to the Android system clipboard.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'preferences',
+      name: 'Preferences',
+      packageName: '@capacitor/preferences',
+      version: capacitorVersion,
+      description: 'Persists key-value data backed by Android SharedPreferences.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'app',
+      name: 'App',
+      packageName: '@capacitor/app',
+      version: capacitorVersion,
+      description: 'Handles Android back button, app state changes (pause/resume), and deep links.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'screen_orientation',
+      name: 'Screen Orientation',
+      packageName: '@capacitor/screen-orientation',
+      version: capacitorVersion,
+      description: 'Locks and rotates screen orientation programmatically.',
+      requiredPermissions: [],
+      minAndroidApi: 21,
+    ),
+    const CapacitorPluginModel(
+      id: 'biometrics',
+      name: 'Biometrics',
+      packageName: '@aparajita/capacitor-biometric-auth',
+      version: '^6.0.0',
+      description: 'Performs biometric authentication via fingerprint, face, or device PIN.',
+      requiredPermissions: [
+        'android.permission.USE_BIOMETRIC',
+      ],
+      minAndroidApi: 23,
+    ),
+  ];
+}
+

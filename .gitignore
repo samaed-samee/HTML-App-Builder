@@ -1,0 +1,131 @@
+# ==============================================================================
+# HTML App Builder - Comprehensive .gitignore
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. Flutter & Dart Artifacts
+# ------------------------------------------------------------------------------
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+/build/
+**/doc/api/
+/coverage/
+
+# ------------------------------------------------------------------------------
+# 2. Android Machine-Specific & Sensitive Files
+# ------------------------------------------------------------------------------
+# Android local configuration (contains local machine SDK paths)
+**/android/local.properties
+android/local.properties
+
+# Gradle & Kotlin caches
+**/.gradle/
+android/.gradle/
+**/.kotlin/
+android/.kotlin/
+
+# CMake & Native build caches
+**/.cxx/
+android/.cxx/
+
+# Android Studio / Gradle build outputs
+/android/app/debug/
+/android/app/profile/
+/android/app/release/
+android/app/build/
+**/android/**/build/
+
+# Keystores & Signing secrets (CRITICAL: Never commit to GitHub!)
+*.keystore
+*.jks
+*.p12
+*.key
+key.properties
+**/android/key.properties
+
+# ------------------------------------------------------------------------------
+# 3. APK & AAB Packages (With CRITICAL Asset Exception!)
+# ------------------------------------------------------------------------------
+# Ignore all generated and output APKs / AABs
+*.apk
+*.aab
+*.idsig
+
+# CRITICAL EXCEPTION: Keep the bundled Capacitor Android runtime template!
+!assets/runtime/capacitor_base_runtime.apk
+
+# ------------------------------------------------------------------------------
+# 4. Platform Ephemeral & Symlink Directories
+# ------------------------------------------------------------------------------
+# Windows
+windows/flutter/ephemeral/
+**/windows/flutter/ephemeral/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Linux
+linux/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+
+# macOS / iOS
+**/Flutter/ephemeral/
+**/ios/Flutter/.last_build_id
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Flutter/Flutter.podspec
+**/ios/Flutter/App.framework
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/app.flx
+**/ios/Flutter/app.zip
+**/ios/Flutter/flutter_assets/
+**/Pods/
+**/.symlinks/
+**/DerivedData/
+*.mode1v3
+*.mode2v3
+*.moved-aside
+*.pbxuser
+*.perspectivev3
+xcuserdata/
+**/xcuserdata/
+
+# ------------------------------------------------------------------------------
+# 5. IDEs & Editors
+# ------------------------------------------------------------------------------
+# IntelliJ IDEA
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Visual Studio Code
+.vscode/
+
+# ------------------------------------------------------------------------------
+# 6. Operating System & Miscellaneous
+# ------------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+[Dd]esktop.ini
+
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
+# Symbolication & Obfuscation
+app.*.symbols
+app.*.map.json
