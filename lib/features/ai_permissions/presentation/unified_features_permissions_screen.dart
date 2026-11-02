@@ -33,6 +33,7 @@ class _UnifiedFeaturesPermissionsScreenState
   bool _isSaving = false;
   String? _statusMessage;
   String? _warningMessage;
+  bool _requestPermissionsAtStartup = false;
 
   PermissionAnalysisReport? _aiReport;
   NativeConversionPlan? _conversionPlan;
@@ -76,9 +77,11 @@ class _UnifiedFeaturesPermissionsScreenState
         forceRefresh: forceRefresh,
       );
 
-      // 3. Load saved permissions from repository
+      // 3. Load saved permissions and configuration from repository
       final projectRepo = ref.read(projectRepositoryProvider);
       final savedApproved = await projectRepo.getApprovedPermissions(widget.project.id);
+      final savedConfig = await projectRepo.getConfiguration(widget.project.id);
+      final startupPerm = savedConfig?.requestPermissionsAtStartup ?? false;
       final hasSaved = savedApproved.isNotEmpty;
 
       final permissionsList = List<AnalyzedPermission>.from(aiResult.report.permissions);
@@ -106,6 +109,7 @@ class _UnifiedFeaturesPermissionsScreenState
           _warningMessage = aiResult.warningMessage;
           _isLoading = false;
           _statusMessage = null;
+          _requestPermissionsAtStartup = startupPerm;
 
           // Populate approval states
           for (final p in permissionsList) {
@@ -165,6 +169,16 @@ class _UnifiedFeaturesPermissionsScreenState
 
       final projectRepo = ref.read(projectRepositoryProvider);
       await projectRepo.saveApprovedPermissions(widget.project.id, approvedList);
+
+      // Save startup permission preference into project configuration
+      final currentConfig = await projectRepo.getConfiguration(widget.project.id);
+      if (currentConfig != null) {
+        final updatedConfig = currentConfig.copyWith(
+          requestPermissionsAtStartup: _requestPermissionsAtStartup,
+          approvedPermissions: approvedList,
+        );
+        await projectRepo.updateConfiguration(updatedConfig);
+      }
 
       // Save conversion plan
       if (_conversionPlan != null) {
@@ -472,6 +486,85 @@ class _UnifiedFeaturesPermissionsScreenState
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
       children: [
+        // Startup Permission Prompting Option Card
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: _requestPermissionsAtStartup
+                  ? AppTheme.primaryOrange.withValues(alpha: 0.5)
+                  : AppTheme.borderCol(context),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: _requestPermissionsAtStartup
+                        ? AppTheme.primaryOrange.withValues(alpha: 0.15)
+                        : AppTheme.textMuted(context).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    _requestPermissionsAtStartup
+                        ? Icons.bolt_rounded
+                        : Icons.touch_app_outlined,
+                    color: _requestPermissionsAtStartup
+                        ? AppTheme.primaryOrange
+                        : AppTheme.textMuted(context),
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Request Permissions at Startup',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          Switch(
+                            value: _requestPermissionsAtStartup,
+                            onChanged: (val) {
+                              setState(() => _requestPermissionsAtStartup = val);
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _requestPermissionsAtStartup
+                            ? 'ON: App prompts for all permissions upfront immediately when launched.'
+                            : 'OFF (Recommended): Permissions are requested on-demand only when a feature (mic, camera, etc.) is clicked.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _requestPermissionsAtStartup
+                              ? AppTheme.primaryOrange
+                              : AppTheme.textMuted(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [

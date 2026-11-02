@@ -681,6 +681,50 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
       children: [
+        // Permission Prompting Option Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      _requestPermissionsAtStartup ? Icons.bolt_rounded : Icons.touch_app_outlined,
+                      color: AppTheme.primaryAccent(context),
+                      size: 24,
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Startup Permission Behavior',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Choose whether to request all runtime permissions upfront when the app launches, or ask on-demand when features are clicked.',
+                  style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
+                ),
+                const SizedBox(height: 16),
+                SwitchListTile(
+                  title: const Text('Request Permissions at Startup'),
+                  subtitle: Text(
+                    _requestPermissionsAtStartup
+                        ? 'ON: Prompts user with a permission dialog immediately on launch.'
+                        : 'OFF (Recommended): Prompts on-demand only when a feature (mic, camera, etc.) is clicked.',
+                  ),
+                  value: _requestPermissionsAtStartup,
+                  onChanged: (val) => setState(() => _requestPermissionsAtStartup = val),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
