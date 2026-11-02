@@ -86,5 +86,20 @@ class FileStorageService {
     }
     return total;
   }
+
+  /// Clears temporary compile and build cache directories.
+  Future<int> clearBuildCache() async {
+    final base = await getBaseDir();
+    final tempParent = Directory(p.join(base.path, 'temp'));
+    int bytesFreed = 0;
+    if (await tempParent.exists()) {
+      bytesFreed = await getDirectorySizeBytes(tempParent);
+      try {
+        await tempParent.delete(recursive: true);
+      } catch (_) {}
+      await tempParent.create(recursive: true);
+    }
+    return bytesFreed;
+  }
 }
 

@@ -82,7 +82,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Settings & Preferences'), findsOneWidget);
-    expect(find.text('AI Permission Intelligence'), findsOneWidget);
-    expect(find.text('Optional AI Token / Cake Token'), findsOneWidget);
+    expect(find.text('Interface Appearance'), findsOneWidget);
+    expect(find.text('APK & AAB Signing Keystores'), findsOneWidget);
+    expect(find.text('Storage & Cache Sandboxing'), findsOneWidget);
+    expect(find.text('Engine Architecture & Diagnostics'), findsOneWidget);
   });
 }

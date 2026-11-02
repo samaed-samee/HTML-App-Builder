@@ -148,6 +148,50 @@ class HtmlCodeAnalyzer {
           ),
         );
       }
+
+      // 6. Biometric authentication UI triggers
+      if (lower.contains('biometric') || lower.contains('fingerprint') || lower.contains('faceid') || lower.contains('touchid')) {
+        findings.add(
+          DetectedApiFinding(
+            featureName: 'Biometrics',
+            suggestedPermission: 'android.permission.USE_BIOMETRIC',
+            sourceFile: relativePath,
+            lineNumber: lineNum,
+            apiEvidence: 'HTML Biometric authentication element',
+            codeSnippet: trimmed,
+            explanation: 'HTML element designed for biometric or fingerprint login verification.',
+            confidence: 0.90,
+          ),
+        );
+        findings.add(
+          DetectedApiFinding(
+            featureName: 'Fingerprint Sensor',
+            suggestedPermission: 'android.permission.USE_FINGERPRINT',
+            sourceFile: relativePath,
+            lineNumber: lineNum,
+            apiEvidence: 'HTML Biometric element (Android 6.0-8.1 fallback)',
+            codeSnippet: trimmed,
+            explanation: 'Hardware fingerprint sensor access for backward-compatible authentication.',
+            confidence: 0.90,
+          ),
+        );
+      }
+
+      // 7. Notification UI triggers
+      if (lower.contains('push-notif') || lower.contains('notification') || lower.contains('notify-btn')) {
+        findings.add(
+          DetectedApiFinding(
+            featureName: 'Notifications',
+            suggestedPermission: 'android.permission.POST_NOTIFICATIONS',
+            sourceFile: relativePath,
+            lineNumber: lineNum,
+            apiEvidence: 'HTML Notification element',
+            codeSnippet: trimmed,
+            explanation: 'HTML element triggers push or local device notifications.',
+            confidence: 0.90,
+          ),
+        );
+      }
     }
 
     return findings;

@@ -81,5 +81,30 @@ void main() {
       final findings = JavaScriptCodeAnalyzer.analyze('commented.js', jsCode);
       expect(findings.isEmpty, isTrue);
     });
+
+    test('JavaScript analyzer detects Biometrics and Fingerprint with dual permissions', () {
+      const jsCode = '''
+        async function authenticate() {
+          const result = await BiometricAuth.verify({ reason: "Confirm payment" });
+          console.log(result);
+        }
+      ''';
+
+      final findings = JavaScriptCodeAnalyzer.analyze('auth.js', jsCode);
+      expect(findings.any((f) => f.suggestedPermission == 'android.permission.USE_BIOMETRIC'), isTrue);
+      expect(findings.any((f) => f.suggestedPermission == 'android.permission.USE_FINGERPRINT'), isTrue);
+    });
+
+    test('JavaScript analyzer detects Push Notifications and Wake Lock', () {
+      const jsCode = '''
+        PushNotifications.requestPermissions().then(result => {
+          PushNotifications.register();
+        });
+      ''';
+
+      final findings = JavaScriptCodeAnalyzer.analyze('push.js', jsCode);
+      expect(findings.any((f) => f.suggestedPermission == 'android.permission.POST_NOTIFICATIONS'), isTrue);
+      expect(findings.any((f) => f.suggestedPermission == 'android.permission.WAKE_LOCK'), isTrue);
+    });
   });
 }

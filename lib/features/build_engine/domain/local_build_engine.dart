@@ -342,6 +342,19 @@ class LocalBuildEngine {
                 mergedPermissions.add('android.permission.MODIFY_AUDIO_SETTINGS');
               }
 
+              // Pair Biometrics with legacy Fingerprint hardware permission for universal Android compatibility
+              if (mergedPermissions.contains('android.permission.USE_BIOMETRIC') ||
+                  mergedPermissions.contains('android.permission.USE_FINGERPRINT')) {
+                mergedPermissions.add('android.permission.USE_BIOMETRIC');
+                mergedPermissions.add('android.permission.USE_FINGERPRINT');
+              }
+
+              // Ensure Push Notifications include Wake Lock and Vibration
+              if (mergedPermissions.contains('android.permission.POST_NOTIFICATIONS')) {
+                mergedPermissions.add('android.permission.WAKE_LOCK');
+                mergedPermissions.add('android.permission.VIBRATE');
+              }
+
               effectivePermissionsList = mergedPermissions.toList();
 
               final modifiedManifest = AxmlModifier.modifyManifest(
@@ -419,9 +432,11 @@ class LocalBuildEngine {
 
         // Inject Permissions configuration into assets/public/app_permissions_config.json
         final permsConfigMap = {
-          'requiresOnboarding': false,
+          'requiresOnboarding': configuration.requestPermissionsAtStartup &&
+              effectivePermissionsList.any((p) =>
+                  p.contains('RECORD_AUDIO') || p.contains('CAMERA') || p.contains('LOCATION') || p.contains('POST_NOTIFICATIONS')),
           'requestPermissionsAtStartup': configuration.requestPermissionsAtStartup,
-          'requestPermissionsOnFeature': configuration.requestPermissionsOnFeature,
+          'requestPermissionsOnFeature': true,
           'showPermissionRationale': configuration.showPermissionRationale,
           'allowManualPermissionRetry': configuration.allowManualPermissionRetry,
           'approvedPermissions': effectivePermissionsList,
@@ -431,7 +446,11 @@ class LocalBuildEngine {
             'android.permission.CAMERA': 'Camera: Needed for taking photos and live video stream.',
             'android.permission.ACCESS_FINE_LOCATION': 'Location: Needed for accurate location services.',
             'android.permission.ACCESS_COARSE_LOCATION': 'Location: Needed for approximate location services.',
-            'android.permission.POST_NOTIFICATIONS': 'Notifications: Needed to deliver important updates.',
+            'android.permission.POST_NOTIFICATIONS': 'Notifications: Needed to deliver important updates and push alerts.',
+            'android.permission.WAKE_LOCK': 'Wake Lock: Needed for incoming push notification wake-up.',
+            'android.permission.VIBRATE': 'Vibration: Needed for notification and haptic vibration.',
+            'android.permission.USE_BIOMETRIC': 'Biometrics: Needed for secure fingerprint and face authentication.',
+            'android.permission.USE_FINGERPRINT': 'Fingerprint: Needed for legacy fingerprint sensor authentication.',
             'android.permission.READ_MEDIA_IMAGES': 'Photos: Needed to access photo library and gallery.',
             'android.permission.READ_EXTERNAL_STORAGE': 'Storage: Needed to access local files and photos.',
           },

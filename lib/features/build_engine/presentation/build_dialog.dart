@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -294,35 +293,23 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
           .replaceAll(RegExp(r'[^\w\s\.-]'), '')
           .replaceAll(' ', '_');
       final targetFileName = '${safeAppName}_v${widget.project.versionName}$rawExt';
-      String? savedPath;
 
-      if (Platform.isAndroid) {
-        final downloadsDir = Directory('/storage/emulated/0/Download');
-        if (await downloadsDir.exists()) {
-          final targetFile = File(p.join(downloadsDir.path, targetFileName));
-          await sourceFile.copy(targetFile.path);
-          savedPath = targetFile.path;
-        }
-      }
-
-      if (savedPath == null) {
-        final targetPath = await FilePicker.platform.saveFile(
-          dialogTitle: 'Save APK to Downloads',
-          fileName: targetFileName,
-          type: FileType.custom,
-          allowedExtensions: ['apk', 'aab'],
-        );
-        if (targetPath != null) {
-          await sourceFile.copy(targetPath);
-          savedPath = targetPath;
-        }
-      }
+      final savedPath = await ApkInstallerService.saveToDownloads(
+        sourcePath: sourceFile.path,
+        fileName: targetFileName,
+      );
 
       if (savedPath != null && mounted) {
         AppToast.show(
           context,
           'Saved to Downloads: ${p.basename(savedPath)}',
           icon: Icons.download_done,
+        );
+      } else if (mounted) {
+        AppToast.show(
+          context,
+          'Save cancelled or could not complete.',
+          isError: true,
         );
       }
     } catch (e) {

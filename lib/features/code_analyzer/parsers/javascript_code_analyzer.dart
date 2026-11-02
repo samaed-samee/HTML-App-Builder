@@ -156,24 +156,46 @@ class JavaScriptCodeAnalyzer {
         );
       }
 
-      // 4. Notifications
-      if (line.contains('Notification.requestPermission') ||
+      // 4. Notifications & Push Messages
+      final hasNotificationMatch = line.contains('Notification.requestPermission') ||
           line.contains('new Notification(') ||
-          line.contains('LocalNotifications.schedule') ||
-          line.contains('PushNotifications.register')) {
+          line.contains('Notification.permission') ||
+          line.contains('PushNotifications.') ||
+          line.contains('LocalNotifications.') ||
+          line.contains('showNotification(') ||
+          line.contains('pushManager.') ||
+          line.contains('PushManager') ||
+          line.contains('navigator.serviceWorker');
+
+      if (hasNotificationMatch) {
         findings.add(
           DetectedApiFinding(
             featureName: 'Notifications',
             suggestedPermission: 'android.permission.POST_NOTIFICATIONS',
             sourceFile: relativePath,
             lineNumber: lineNum,
-            apiEvidence: line.contains('LocalNotifications')
-                ? 'LocalNotifications.schedule()'
-                : 'Notification.requestPermission()',
+            apiEvidence: line.contains('PushNotifications')
+                ? 'PushNotifications API'
+                : (line.contains('LocalNotifications')
+                    ? 'LocalNotifications API'
+                    : 'Web Notification API'),
             codeSnippet: trimmed,
-            explanation: 'System notification request or scheduler detected.',
+            explanation: 'System push or local notification request detected.',
             confidence: 0.95,
             minAndroidApi: 33,
+          ),
+        );
+        findings.add(
+          DetectedApiFinding(
+            featureName: 'Notifications Wake Lock',
+            suggestedPermission: 'android.permission.WAKE_LOCK',
+            sourceFile: relativePath,
+            lineNumber: lineNum,
+            apiEvidence: 'Push Notification background receiver',
+            codeSnippet: trimmed,
+            explanation: 'Wakes device to process background push notifications.',
+            confidence: 0.92,
+            isRuntimePermission: false,
           ),
         );
       }
@@ -229,21 +251,42 @@ class JavaScriptCodeAnalyzer {
         );
       }
 
-      // 7. Biometrics
-      if (line.contains('BiometricAuth') ||
+      // 7. Biometrics & Fingerprint
+      final lowerLine = line.toLowerCase();
+      final hasBiometricMatch = line.contains('BiometricAuth') ||
           line.contains('NativeBiometric') ||
-          line.contains('FingerprintAuth')) {
+          line.contains('FingerprintAuth') ||
+          line.contains('CapacitorBiometricAuth') ||
+          line.contains('navigator.credentials') ||
+          line.contains('PublicKeyCredential') ||
+          lowerLine.contains('biometric') ||
+          lowerLine.contains('fingerprint');
+
+      if (hasBiometricMatch) {
         findings.add(
           DetectedApiFinding(
             featureName: 'Biometrics',
             suggestedPermission: 'android.permission.USE_BIOMETRIC',
             sourceFile: relativePath,
             lineNumber: lineNum,
-            apiEvidence: 'Biometric authentication API',
+            apiEvidence: 'Biometric authentication API (Android 9+ / API 28+)',
             codeSnippet: trimmed,
-            explanation: 'Fingerprint or biometric authentication requested in code.',
+            explanation: 'Modern fingerprint or biometric authentication requested in code.',
             confidence: 0.97,
             minAndroidApi: 28,
+          ),
+        );
+        findings.add(
+          DetectedApiFinding(
+            featureName: 'Fingerprint Sensor',
+            suggestedPermission: 'android.permission.USE_FINGERPRINT',
+            sourceFile: relativePath,
+            lineNumber: lineNum,
+            apiEvidence: 'Legacy Fingerprint hardware sensor (Android 6.0-8.1)',
+            codeSnippet: trimmed,
+            explanation: 'Hardware fingerprint sensor access for backward-compatible authentication.',
+            confidence: 0.97,
+            minAndroidApi: 23,
           ),
         );
       }

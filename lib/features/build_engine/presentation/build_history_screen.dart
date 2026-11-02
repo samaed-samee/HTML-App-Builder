@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/config/app_theme.dart';
 import '../../../models/build_record.dart';
 import '../../../shared/providers.dart';
+import '../domain/apk_installer_service.dart';
 
 class BuildHistoryScreen extends ConsumerWidget {
   const BuildHistoryScreen({super.key});
@@ -97,37 +97,23 @@ class BuildHistoryScreen extends ConsumerWidget {
       // Clean up internal timestamp e.g. Truth_or_Dare_v1.0.0_1730500000 -> Truth_or_Dare_v1.0.0
       final cleanBase = base.replaceAll(RegExp(r'_\d{10,}$'), '');
       final fileName = '$cleanBase$ext';
-      String? savedPath;
 
-      if (Platform.isAndroid) {
-        // Android 10-15+ standard public Downloads directory
-        final downloadsDir = Directory('/storage/emulated/0/Download');
-        if (await downloadsDir.exists()) {
-          final targetFile = File(p.join(downloadsDir.path, fileName));
-          await sourceFile.copy(targetFile.path);
-          savedPath = targetFile.path;
-        }
-      }
-
-      if (savedPath == null) {
-        // Desktop or custom save path via FilePicker
-        final targetPath = await FilePicker.platform.saveFile(
-          dialogTitle: 'Save APK/AAB to Downloads',
-          fileName: fileName,
-          type: FileType.custom,
-          allowedExtensions: ['apk', 'aab'],
-        );
-        if (targetPath != null) {
-          await sourceFile.copy(targetPath);
-          savedPath = targetPath;
-        }
-      }
+      final savedPath = await ApkInstallerService.saveToDownloads(
+        sourcePath: sourceFile.path,
+        fileName: fileName,
+      );
 
       if (savedPath != null && context.mounted) {
         AppToast.show(
           context,
           'Saved to Downloads: ${p.basename(savedPath)}',
           icon: Icons.download_done,
+        );
+      } else if (context.mounted) {
+        AppToast.show(
+          context,
+          'Save cancelled or could not complete.',
+          isError: true,
         );
       }
     } catch (e) {

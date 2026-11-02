@@ -1,14 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/config/ai_config.dart';
 import '../../../core/config/app_theme.dart';
 import '../../../models/build_record.dart';
 import '../../../models/project.dart';
 import '../../../shared/providers.dart';
 import '../../project_import/domain/project_importer.dart';
 import '../../project_import/presentation/import_dialog.dart';
-import '../../app_branding/presentation/app_icon_preview_dialog.dart';
 import '../../build_engine/presentation/build_dialog.dart';
 import '../../customization/presentation/project_customization_screen.dart';
 import '../../project_manager/presentation/widgets/project_icon_widget.dart';
@@ -116,7 +114,7 @@ class DashboardScreen extends ConsumerWidget {
           const SnackBar(
             backgroundColor: AppTheme.success,
             content: Text(
-              'Starter project created! Ready for AI Permission analysis.',
+              'Starter project created! Ready for Feature & Permission analysis.',
               style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
             ),
           ),
@@ -139,7 +137,6 @@ class DashboardScreen extends ConsumerWidget {
     final totalProjectsAsync = ref.watch(totalProjectCountProvider);
     final recentProjectsAsync = ref.watch(recentProjectsProvider);
     final lastBuildAsync = ref.watch(lastBuildRecordProvider);
-    final aiTokenAsync = ref.watch(aiTokenProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -151,11 +148,6 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'App Icons & Branding',
-            icon: const Icon(Icons.palette_outlined),
-            onPressed: () => AppIconPreviewDialog.show(context),
-          ),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
@@ -218,16 +210,12 @@ class DashboardScreen extends ConsumerWidget {
                       onTap: onNavigateToBuilds,
                     ),
                     _buildMetricCard(
-                      title: 'Gemini AI',
-                      value: aiTokenAsync.when(
-                        data: (token) => (token != null && token.isNotEmpty) ? 'Authenticated' : 'Anonymous',
-                        loading: () => 'Checking...',
-                        error: (_, _) => 'Error',
-                      ),
-                      icon: Icons.psychology_outlined,
-                      accentColor: AppTheme.warning,
-                      subtitle: AIConfig.modelName.split('/').last,
-                      onTap: onNavigateToSettings,
+                      title: 'Code Scanner',
+                      value: 'Offline AST',
+                      icon: Icons.security_outlined,
+                      accentColor: AppTheme.primarySky,
+                      subtitle: 'Deterministic',
+                      onTap: onNavigateToProjects,
                     ),
                   ],
                 );
@@ -343,7 +331,7 @@ class DashboardScreen extends ConsumerWidget {
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'Local Capacitor 8 compilation + NVIDIA Nemotron AI permission intelligence.',
+                      'Local Capacitor 8 compilation + 100% offline AST & regex permission engine.',
                       style: TextStyle(color: AppTheme.mutedText, fontSize: 13),
                     ),
                   ],

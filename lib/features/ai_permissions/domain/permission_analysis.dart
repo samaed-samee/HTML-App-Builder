@@ -45,6 +45,27 @@ class PermissionAnalysisReport {
     );
   }
 
+  Map<String, dynamic> toJson() {
+    return {
+      'schema_version': schemaVersion,
+      'analysis_status': analysisStatus,
+      'is_from_ai': isFromAi,
+      'detected_features': detectedFeatures.map((f) => {
+        'feature': f.feature,
+        'description': f.description,
+        'evidence': f.evidence.map((e) => {
+          'file': e.file,
+          'line': e.line,
+          'api': e.api,
+        }).toList(),
+      }).toList(),
+      'permissions': permissions.map((p) => p.toMap()).toList(),
+      'plugin_findings': pluginFindings,
+      'warnings': warnings,
+      'project_hash': projectHash,
+    };
+  }
+
   factory PermissionAnalysisReport.fromJson(Map<String, dynamic> json, {required bool isFromAi, required String projectHash}) {
     return PermissionAnalysisReport(
       schemaVersion: (json['schema_version'] as String?) ?? '1.0',

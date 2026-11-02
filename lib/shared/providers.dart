@@ -75,11 +75,6 @@ final allBuildsProvider = FutureProvider<List<BuildRecord>>((ref) async {
 });
 
 // Settings & Preferences State
-final aiTokenProvider = FutureProvider<String?>((ref) async {
-  final secureStorage = ref.read(secureCredentialsStorageProvider);
-  return await secureStorage.getAiToken();
-});
-
 class ThemeModeNotifier extends StateNotifier<ThemeMode> {
   ThemeModeNotifier() : super(ThemeMode.dark);
 

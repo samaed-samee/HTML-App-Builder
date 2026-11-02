@@ -301,7 +301,7 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
             Tab(icon: Icon(Icons.badge_outlined, size: 20), text: 'Identity'),
             Tab(icon: Icon(Icons.tune_outlined, size: 20), text: 'Display'),
             Tab(icon: Icon(Icons.screen_rotation_outlined, size: 20), text: 'Orientation'),
-            Tab(icon: Icon(Icons.arrow_back_outlined, size: 20), text: 'Exit Flow'),
+            Tab(icon: Icon(Icons.alt_route_outlined, size: 20), text: 'Behavior'),
           ],
         ),
       ),

@@ -146,6 +146,22 @@ class AndroidPermissionRegistry {
       minSdk: 28,
       description: 'Allows an app to use device biometric hardware (fingerprint, face).',
     ),
+    'android.permission.USE_FINGERPRINT': AndroidPermissionMeta(
+      permission: 'android.permission.USE_FINGERPRINT',
+      label: 'Fingerprint Sensor',
+      category: 'Security',
+      isDangerous: false,
+      minSdk: 23,
+      description: 'Allows an app to use fingerprint hardware on Android 6.0 through 8.1.',
+    ),
+    'android.permission.WAKE_LOCK': AndroidPermissionMeta(
+      permission: 'android.permission.WAKE_LOCK',
+      label: 'Wake Lock',
+      category: 'System',
+      isDangerous: false,
+      minSdk: 1,
+      description: 'Allows using PowerManager WakeLocks to keep processor awake for push notifications.',
+    ),
     'android.permission.BLUETOOTH_SCAN': AndroidPermissionMeta(
       permission: 'android.permission.BLUETOOTH_SCAN',
       label: 'Bluetooth Scanning',

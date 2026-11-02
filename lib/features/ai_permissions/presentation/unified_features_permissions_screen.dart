@@ -144,6 +144,25 @@ class _UnifiedFeaturesPermissionsScreenState
         approvedList.add('android.permission.MODIFY_AUDIO_SETTINGS');
       }
 
+      // Ensure Biometrics pairs with legacy Fingerprint hardware permission
+      if (approvedList.contains('android.permission.USE_BIOMETRIC') &&
+          !approvedList.contains('android.permission.USE_FINGERPRINT')) {
+        approvedList.add('android.permission.USE_FINGERPRINT');
+      } else if (approvedList.contains('android.permission.USE_FINGERPRINT') &&
+          !approvedList.contains('android.permission.USE_BIOMETRIC')) {
+        approvedList.add('android.permission.USE_BIOMETRIC');
+      }
+
+      // Ensure Push Notifications include Wake Lock and Vibration
+      if (approvedList.contains('android.permission.POST_NOTIFICATIONS')) {
+        if (!approvedList.contains('android.permission.WAKE_LOCK')) {
+          approvedList.add('android.permission.WAKE_LOCK');
+        }
+        if (!approvedList.contains('android.permission.VIBRATE')) {
+          approvedList.add('android.permission.VIBRATE');
+        }
+      }
+
       final projectRepo = ref.read(projectRepositoryProvider);
       await projectRepo.saveApprovedPermissions(widget.project.id, approvedList);
 

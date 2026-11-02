@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 /// Result returned after attempting to install an APK on Android.
 class ApkInstallResult {
@@ -120,6 +122,54 @@ class ApkInstallerService {
         error: 'Unexpected error triggering install: $e',
       );
     }
+  }
+
+  /// Saves the specified file to the public Downloads directory.
+  /// On Android 10-15+, utilizes MediaStore for scoped storage compatibility without requiring permissions.
+  /// On older Android versions or desktops, seamlessly falls back to standard file save or FilePicker.
+  static Future<String?> saveToDownloads({
+    required String sourcePath,
+    required String fileName,
+  }) async {
+    _ensureInitialized();
+    final source = File(sourcePath);
+    if (!await source.exists()) {
+      throw FileSystemException('Source file not found', sourcePath);
+    }
+
+    if (Platform.isAndroid) {
+      try {
+        final result = await _channel.invokeMethod<String>(
+          'saveToDownloads',
+          {
+            'sourcePath': sourcePath,
+            'fileName': fileName,
+          },
+        );
+        if (result != null && result.isNotEmpty) {
+          return result;
+        }
+      } catch (_) {
+        // Fall back to FilePicker if method call fails
+      }
+    }
+
+    // Cross-platform fallback using FilePicker
+    try {
+      final ext = p.extension(fileName).replaceFirst('.', '');
+      final targetPath = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save APK to Downloads',
+        fileName: fileName,
+        type: FileType.custom,
+        allowedExtensions: [ext.isNotEmpty ? ext : 'apk', 'aab'],
+      );
+      if (targetPath != null) {
+        await source.copy(targetPath);
+        return targetPath;
+      }
+    } catch (_) {}
+
+    return null;
   }
 }
 

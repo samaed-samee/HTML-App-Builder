@@ -8,7 +8,7 @@ import '../../../core/filesystem/file_storage_service.dart';
 import '../../../models/project.dart';
 import '../../../models/project_configuration.dart';
 import '../../../shared/providers.dart';
-import '../../ai_permissions/presentation/ai_analysis_screen.dart';
+import '../../ai_permissions/presentation/unified_features_permissions_screen.dart';
 import '../../native_conversion/presentation/native_compatibility_screen.dart';
 import 'widgets/device_preview_mockup.dart';
 
@@ -757,20 +757,21 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: () async {
-                        final updated = await Navigator.push<List<String>>(
+                        await Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (ctx) => AiAnalysisScreen(project: widget.project),
+                            builder: (ctx) => UnifiedFeaturesPermissionsScreen(project: widget.project),
                           ),
                         );
-                        if (updated != null && mounted) {
+                        final saved = await ref.read(projectRepositoryProvider).getApprovedPermissions(widget.project.id);
+                        if (mounted) {
                           setState(() {
-                            _approvedPermissions = updated;
+                            _approvedPermissions = saved;
                           });
                         }
                       },
-                      icon: const Icon(Icons.psychology, size: 16),
-                      label: const Text('Configure / AI Review Permissions', style: TextStyle(fontSize: 12)),
+                      icon: const Icon(Icons.security_outlined, size: 16),
+                      label: const Text('Configure Permissions & Features', style: TextStyle(fontSize: 12)),
                     ),
                   ],
                 ),

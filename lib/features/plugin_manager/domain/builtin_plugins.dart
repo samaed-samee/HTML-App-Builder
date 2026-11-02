@@ -180,8 +180,22 @@ class BuiltinPlugins {
       description: 'Performs biometric authentication via fingerprint, face, or device PIN.',
       requiredPermissions: [
         'android.permission.USE_BIOMETRIC',
+        'android.permission.USE_FINGERPRINT',
       ],
       minAndroidApi: 23,
+    ),
+    const CapacitorPluginModel(
+      id: 'push_notifications',
+      name: 'Push Notifications',
+      packageName: '@capacitor/push-notifications',
+      version: capacitorVersion,
+      description: 'Handles server push notifications, registration tokens, and badge delivery.',
+      requiredPermissions: [
+        'android.permission.POST_NOTIFICATIONS',
+        'android.permission.WAKE_LOCK',
+        'android.permission.VIBRATE',
+      ],
+      minAndroidApi: 21,
     ),
   ];
 }

@@ -528,6 +528,71 @@ class NativeFeatureAnalyzer {
           ),
         );
       }
+
+      // 23. Biometric Authentication & Fingerprint Sensor
+      if (line.contains('BiometricAuth') ||
+          line.contains('NativeBiometric') ||
+          line.contains('FingerprintAuth') ||
+          line.contains('CapacitorBiometricAuth') ||
+          line.contains('navigator.credentials') ||
+          line.contains('PublicKeyCredential') ||
+          lower.contains('biometric') ||
+          lower.contains('fingerprint')) {
+        findings.add(
+          NativeFeatureFinding(
+            id: 'auth_biometric_${relPath}_$lineNum',
+            featureName: 'Biometric & Fingerprint Authentication',
+            category: NativeFeatureCategory.deviceAndNetwork,
+            sourceFile: relPath,
+            lineNumber: lineNum,
+            codeSnippet: trimmed,
+            existingWebImplementation: 'WebAuthn credentials or custom biometric method.',
+            recommendedNativeImplementation: 'Capacitor BiometricAuth.verify() / AndroidX BiometricPrompt.',
+            requiredPlugin: '@aparajita/capacitor-biometric-auth',
+            requiredPermissions: const [
+              'android.permission.USE_BIOMETRIC',
+              'android.permission.USE_FINGERPRINT',
+            ],
+            confidence: 0.97,
+            explanation: 'Enables native Android fingerprint and facial recognition biometric prompt.',
+          ),
+        );
+      }
+
+      // 24. Push Notifications & Alerts
+      if (line.contains('Notification.requestPermission') ||
+          line.contains('new Notification(') ||
+          line.contains('Notification.permission') ||
+          line.contains('window.Notification') ||
+          line.contains('"Notification" in') ||
+          line.contains("'Notification' in") ||
+          line.contains('PushNotifications.') ||
+          line.contains('LocalNotifications.') ||
+          line.contains('showNotification(') ||
+          line.contains('pushManager.') ||
+          lower.contains('push-notif') ||
+          lower.contains('pushnotification')) {
+        findings.add(
+          NativeFeatureFinding(
+            id: 'device_notification_${relPath}_$lineNum',
+            featureName: 'Push & System Notifications',
+            category: NativeFeatureCategory.deviceAndNetwork,
+            sourceFile: relPath,
+            lineNumber: lineNum,
+            codeSnippet: trimmed,
+            existingWebImplementation: 'HTML5 Web Notification API or PushManager.',
+            recommendedNativeImplementation: 'Capacitor PushNotifications.requestPermissions() & PushNotifications.register().',
+            requiredPlugin: '@capacitor/push-notifications',
+            requiredPermissions: const [
+              'android.permission.POST_NOTIFICATIONS',
+              'android.permission.WAKE_LOCK',
+              'android.permission.VIBRATE',
+            ],
+            confidence: 0.96,
+            explanation: 'Enables Android 13+ status bar notifications and background wake push delivery.',
+          ),
+        );
+      }
     }
 
     return findings;

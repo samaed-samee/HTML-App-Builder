@@ -349,6 +349,44 @@ void main() {
       expect(script.contains('checkPermission: function'), isTrue);
       expect(script.contains('requestPermission: function'), isTrue);
       expect(script.contains('onPermissionChanged: function'), isTrue);
+
+      // WebAuthn, Notification, Screen Share, and File System polyfills
+      expect(script.contains('PublicKeyCredential'), isTrue);
+      expect(script.contains('Notification'), isTrue);
+      expect(script.contains('getDisplayMedia'), isTrue);
+      expect(script.contains('showOpenFilePicker'), isTrue);
+    });
+
+    test('14. Detects Biometrics and Push Notifications with complete Android permission sets', () async {
+      final jsFile = File('${tempDir.path}/features.js');
+      await jsFile.writeAsString('''
+        // Biometric login
+        async function loginWithBiometrics() {
+          const auth = await BiometricAuth.verify({ reason: "Verify ID" });
+        }
+
+        // Push messaging
+        async function setupPush() {
+          await PushNotifications.requestPermissions();
+          await PushNotifications.register();
+        }
+      ''');
+
+      final plan = await NativeFeatureAnalyzer.analyzeProject(
+        sourceDir: tempDir,
+        project: dummyProject,
+      );
+
+      final bioFinding = plan.findings.firstWhere((f) => f.featureName.contains('Biometric'));
+      expect(bioFinding.requiredPermissions.contains('android.permission.USE_BIOMETRIC'), isTrue);
+      expect(bioFinding.requiredPermissions.contains('android.permission.USE_FINGERPRINT'), isTrue);
+      expect(bioFinding.requiredPlugin, equals('@aparajita/capacitor-biometric-auth'));
+
+      final pushFinding = plan.findings.firstWhere((f) => f.featureName.contains('Push & System Notifications'));
+      expect(pushFinding.requiredPermissions.contains('android.permission.POST_NOTIFICATIONS'), isTrue);
+      expect(pushFinding.requiredPermissions.contains('android.permission.WAKE_LOCK'), isTrue);
+      expect(pushFinding.requiredPermissions.contains('android.permission.VIBRATE'), isTrue);
+      expect(pushFinding.requiredPlugin, equals('@capacitor/push-notifications'));
     });
   });
 }

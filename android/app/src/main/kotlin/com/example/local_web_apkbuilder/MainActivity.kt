@@ -2,14 +2,17 @@ package com.example.local_web_apkbuilder
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -20,8 +23,10 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.math.BigInteger
 import java.security.KeyPair
@@ -166,10 +171,90 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "saveToDownloads" -> {
+                    val sourcePath = call.argument<String>("sourcePath")
+                    val fileName = call.argument<String>("fileName")
+
+                    if (sourcePath == null || fileName == null) {
+                        result.error("INVALID_ARGS", "sourcePath and fileName are required", null)
+                        return@setMethodCallHandler
+                    }
+
+                    Thread {
+                        try {
+                            val savedPath = saveFileToDownloads(sourcePath, fileName)
+                            Handler(Looper.getMainLooper()).post {
+                                result.success(savedPath)
+                            }
+                        } catch (e: Exception) {
+                            Handler(Looper.getMainLooper()).post {
+                                result.error("SAVE_FAILED", e.localizedMessage ?: "Failed to save file", null)
+                            }
+                        }
+                    }.start()
+                }
                 else -> {
                     result.notImplemented()
                 }
             }
+        }
+    }
+
+    /**
+     * Saves an APK/AAB to the system public Downloads directory.
+     * Uses MediaStore API on Android 10+ (API 29+) with full Scoped Storage compliance (no permission prompt needed),
+     * and direct public file writing on Android 9 and lower.
+     */
+    private fun saveFileToDownloads(sourceFilePath: String, fileName: String): String {
+        val sourceFile = File(sourceFilePath)
+        if (!sourceFile.exists()) {
+            throw FileNotFoundException("Source file not found at $sourceFilePath")
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val contentValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+
+            val resolver = applicationContext.contentResolver
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val uri = resolver.insert(collection, contentValues)
+                ?: throw IOException("Failed to create MediaStore entry in Downloads")
+
+            try {
+                resolver.openOutputStream(uri)?.use { outStream ->
+                    FileInputStream(sourceFile).use { inStream ->
+                        inStream.copyTo(outStream)
+                    }
+                } ?: throw IOException("Failed to open output stream for MediaStore URI")
+
+                contentValues.clear()
+                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, contentValues, null, null)
+            } catch (t: Throwable) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Exception) {}
+                throw t
+            }
+
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            return File(downloadsDir, fileName).absolutePath
+        } else {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!downloadsDir.exists()) {
+                downloadsDir.mkdirs()
+            }
+            val targetFile = File(downloadsDir, fileName)
+            FileInputStream(sourceFile).use { inStream ->
+                FileOutputStream(targetFile).use { outStream ->
+                    inStream.copyTo(outStream)
+                }
+            }
+            return targetFile.absolutePath
         }
     }
 

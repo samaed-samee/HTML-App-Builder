@@ -296,8 +296,10 @@ void main() {
       expect(meta.permissions.contains('android.permission.CAMERA'), isTrue);
       expect(meta.permissions.contains('android.permission.ACCESS_FINE_LOCATION'), isTrue);
       expect(meta.permissions.contains('android.permission.POST_NOTIFICATIONS'), isTrue);
+      expect(meta.permissions.contains('android.permission.WAKE_LOCK'), isTrue);
+      expect(meta.permissions.contains('android.permission.VIBRATE'), isTrue);
       expect(meta.permissions.contains('com.abdul.superstore.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'), isTrue);
-      expect(meta.permissions.length, equals(5));
+      expect(meta.permissions.length, equals(7));
 
       // 3. Verify signing
       final verification = await ApkSigner.verifyApk(outputApk);

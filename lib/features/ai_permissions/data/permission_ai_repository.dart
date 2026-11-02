@@ -5,7 +5,6 @@ import '../../permission_manager/domain/android_permission_registry.dart';
 import '../domain/permission_analysis.dart';
 import '../domain/permission_models.dart';
 import 'analysis_cache.dart';
-import 'nemotron_api_client.dart';
 
 /// Result of permission analysis with status whether it used AI or deterministic fallback.
 class AnalysisExecutionResult {
@@ -20,18 +19,16 @@ class AnalysisExecutionResult {
   });
 }
 
-/// Repository coordinating AI and deterministic permission analysis.
+/// Offline Repository performing 100% on-device deterministic AST and regex permission analysis.
 class PermissionAiRepository {
-  final NemotronApiClient _apiClient;
   final AnalysisCache _analysisCache;
 
   PermissionAiRepository({
-    NemotronApiClient? apiClient,
+    dynamic apiClient,
     AnalysisCache? analysisCache,
-  }) : _apiClient = apiClient ?? NemotronApiClient(),
-       _analysisCache = analysisCache ?? AnalysisCache();
+  }) : _analysisCache = analysisCache ?? AnalysisCache();
 
-  /// Executes full permission analysis: checking cache -> AI -> deterministic fallback.
+  /// Executes offline permission analysis via deterministic static code analyzer.
   Future<AnalysisExecutionResult> analyzeProjectPermissions({
     required Project project,
     bool forceRefresh = false,
@@ -42,76 +39,33 @@ class PermissionAiRepository {
     if (!forceRefresh) {
       final cached = await _analysisCache.getCachedAnalysis(projectHash);
       if (cached != null) {
-        return AnalysisExecutionResult(report: cached, usedAi: cached.isFromAi);
+        return AnalysisExecutionResult(report: cached, usedAi: false);
       }
     }
 
     // 2. Perform deterministic static code analysis
     final sourceDir = Directory(project.sourcePath);
-    // Run static code analyzer
     final codeAnalysis = await ProjectCodeAnalyzer.analyzeProject(
       sourceDir: sourceDir,
-      files: [], // Scans sourceDir directly
+      files: [],
       projectHash: projectHash,
     );
 
-    // Build snippets payload for AI
-    final snippets = <Map<String, dynamic>>[];
-    for (final f in codeAnalysis.findings.take(30)) {
-      snippets.add({
-        'file': f.sourceFile,
-        'line': f.lineNumber,
-        'api': f.apiEvidence,
-        'snippet': f.codeSnippet,
-      });
-    }
+    // 3. Build deterministic report from detected AST findings
+    final report = _buildDeterministicFallback(
+      codeAnalysis.findings,
+      projectHash,
+    );
 
-    // 3. Attempt NVIDIA Nemotron AI analysis via G4F
-    try {
-      final aiJson = await _apiClient.analyzePermissions(
-        projectSummary:
-            'Web application: ${project.name}, Package: ${project.packageId}',
-        sourceSnippets: snippets,
-      );
+    await _analysisCache.saveAnalysis(
+      projectHash: projectHash,
+      rawJson: report.toJson(),
+    );
 
-      final report = PermissionAnalysisReport.fromJson(
-        aiJson,
-        isFromAi: true,
-        projectHash: projectHash,
-      );
-
-      // Validate against Android Permission Registry & save to cache
-      await _analysisCache.saveAnalysis(
-        projectHash: projectHash,
-        rawJson: aiJson,
-      );
-
-      return AnalysisExecutionResult(report: report, usedAi: true);
-    } on AiCreditException catch (e) {
-      // Gracefully fall back to deterministic findings when credit expired
-      final fallbackReport = _buildDeterministicFallback(
-        codeAnalysis.findings,
-        projectHash,
-      );
-      return AnalysisExecutionResult(
-        report: fallbackReport,
-        usedAi: false,
-        warningMessage:
-            'G4F AI quota notice: ${e.message}. Using deterministic local rule analysis.',
-      );
-    } catch (e) {
-      // Gracefully fall back to deterministic findings on network/timeout error
-      final fallbackReport = _buildDeterministicFallback(
-        codeAnalysis.findings,
-        projectHash,
-      );
-      return AnalysisExecutionResult(
-        report: fallbackReport,
-        usedAi: false,
-        warningMessage:
-            'AI service unreachable ($e). Switched to offline deterministic analysis.',
-      );
-    }
+    return AnalysisExecutionResult(
+      report: report,
+      usedAi: false,
+    );
   }
 
   PermissionAnalysisReport _buildDeterministicFallback(
@@ -130,7 +84,7 @@ class PermissionAiRepository {
           AnalyzedPermission(
             permission: perm,
             status: 'recommended',
-            confidence: f.confidence as double,
+            confidence: (f.confidence as num).toDouble(),
             reason: f.explanation as String,
             evidenceFiles: [f.sourceFile as String],
             runtimeRequest: regInfo?.isDangerous ?? true,
