@@ -317,13 +317,26 @@ class AppTheme {
 
 /// Floating Top Toast Helper that renders above dialogs, bottom sheets, and navigation bars.
 class AppToast {
-  static void show(BuildContext context, String message, {bool isError = false, IconData? icon}) {
-    final overlay = Overlay.of(context);
+  static OverlayEntry? _activeEntry;
+
+  static void show(
+    BuildContext context,
+    String message, {
+    bool isError = false,
+    IconData? icon,
+    Duration duration = const Duration(milliseconds: 3200),
+  }) {
+    // Dismiss previous active toast immediately so they never overlap
+    _activeEntry?.remove();
+    _activeEntry = null;
+
+    final overlay = Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final entry = OverlayEntry(
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
       builder: (ctx) => Positioned(
-        top: MediaQuery.of(ctx).padding.top + 12,
+        top: MediaQuery.of(ctx).padding.top + 16,
         left: 20,
         right: 20,
         child: Material(
@@ -350,15 +363,15 @@ class AppToast {
                 borderRadius: BorderRadius.circular(14),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
+                    color: Colors.black.withValues(alpha: 0.3),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
                   ),
                 ],
                 border: Border.all(
                   color: isError
-                      ? AppTheme.error.withValues(alpha: 0.5)
-                      : (isDark ? AppTheme.darkBorder : Colors.transparent),
+                      ? AppTheme.error.withValues(alpha: 0.6)
+                      : (isDark ? AppTheme.darkBorder : Colors.white12),
                 ),
               ),
               child: Row(
@@ -389,10 +402,14 @@ class AppToast {
       ),
     );
 
+    _activeEntry = entry;
     overlay.insert(entry);
-    Future.delayed(const Duration(milliseconds: 3200), () {
+    Future.delayed(duration, () {
       if (entry.mounted) {
         entry.remove();
+        if (_activeEntry == entry) {
+          _activeEntry = null;
+        }
       }
     });
   }

@@ -159,14 +159,10 @@ class BuildDiagnosticsDialog extends StatelessWidget {
                         TextButton.icon(
                           onPressed: () {
                             Clipboard.setData(ClipboardData(text: logs));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                backgroundColor: AppTheme.success,
-                                content: Text(
-                                  'Logs copied to clipboard.',
-                                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-                                ),
-                              ),
+                            AppToast.show(
+                              context,
+                              'Logs copied to clipboard.',
+                              icon: Icons.copy_rounded,
                             );
                           },
                           icon: const Icon(Icons.copy, size: 15),

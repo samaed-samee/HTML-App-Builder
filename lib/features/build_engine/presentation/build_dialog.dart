@@ -56,12 +56,11 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
         setState(() => _isInstalling = false);
         final success = status['success'] == true;
         final message = status['message'] as String? ?? 'Status: ${status['status']}';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: success ? AppTheme.success : AppTheme.error,
-            content: Text(message),
-            duration: const Duration(seconds: 4),
-          ),
+        AppToast.show(
+          context,
+          message,
+          isError: !success,
+          icon: success ? Icons.check_circle_rounded : Icons.error_outline_rounded,
         );
       }
     });
@@ -213,11 +212,10 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
 
   Future<void> _installApk() async {
     if (_finalOutputPath == null || !File(_finalOutputPath!).existsSync()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppTheme.error,
-          content: Text('APK file not found on disk.'),
-        ),
+      AppToast.show(
+        context,
+        'APK file not found on disk.',
+        isError: true,
       );
       return;
     }
@@ -258,21 +256,17 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
           ),
         );
       } else if (!result.isSuccess) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppTheme.error,
-            content: Text(result.error ?? 'Installation failed.'),
-          ),
+        AppToast.show(
+          context,
+          result.error ?? 'Installation failed.',
+          isError: true,
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: AppTheme.success,
-            content: Text(
-              'Android PackageInstaller launched successfully!',
-              style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-            ),
-          ),
+        AppToast.show(
+          context,
+          'Android PackageInstaller launched successfully!',
+          isError: false,
+          icon: Icons.install_mobile_rounded,
         );
       }
     } finally {

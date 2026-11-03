@@ -176,11 +176,10 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppTheme.error,
-            content: Text('Failed to pick icon: $e'),
-          ),
+        AppToast.show(
+          context,
+          'Failed to pick icon: $e',
+          isError: true,
         );
       }
     }
@@ -202,12 +201,10 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
 
     final firstError = appNameErr ?? packageIdErr ?? versionNameErr ?? versionCodeErr;
     if (firstError != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.error,
-          content: Text(firstError),
-          duration: const Duration(seconds: 4),
-        ),
+      AppToast.show(
+        context,
+        firstError,
+        isError: true,
       );
       return;
     }
@@ -256,14 +253,10 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
 
     if (mounted) {
       Navigator.of(context).pop(updatedConfig);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppTheme.success,
-          content: Text(
-            'Project configuration saved!',
-            style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-          ),
-        ),
+      AppToast.show(
+        context,
+        'Project configuration saved!',
+        icon: Icons.check_circle_rounded,
       );
     }
   }
