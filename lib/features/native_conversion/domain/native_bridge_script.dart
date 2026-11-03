@@ -210,11 +210,155 @@ class NativeBridgeScript {
   // 4. CONTROLLED ASYNCHRONOUS APPLICATION EXIT HANDSHAKE
   const _origClose = window.close ? window.close.bind(window) : null;
 
+  // ==========================================
+  // MATERIAL DESIGN 3 EXIT CONFIRMATION DIALOG
+  // ==========================================
+  function showMaterial3ExitDialog() {
+    const existing = document.getElementById('__m3_native_exit_dialog__');
+    if (existing && existing.parentNode) {
+      existing.parentNode.removeChild(existing);
+    }
+
+    // Auto-detect theme: adaptively match dark or light HTML web apps
+    let isDark = false;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      isDark = true;
+    }
+    try {
+      const bodyBg = window.getComputedStyle(document.body).backgroundColor;
+      if (bodyBg && bodyBg !== 'transparent' && bodyBg !== 'rgba(0, 0, 0, 0)') {
+        const rgb = bodyBg.match(/\d+/g);
+        if (rgb && rgb.length >= 3) {
+          const lum = (0.299 * parseInt(rgb[0]) + 0.587 * parseInt(rgb[1]) + 0.114 * parseInt(rgb[2])) / 255;
+          if (lum < 0.45) isDark = true;
+          else if (lum > 0.6) isDark = false;
+        }
+      }
+    } catch (_) {}
+
+    // Material 3 Color Tokens
+    const surfaceBg = isDark ? '#1e293b' : '#ffffff';
+    const textColor = isDark ? '#f8fafc' : '#0f172a';
+    const subtextColor = isDark ? '#94a3b8' : '#64748b';
+    const borderColor = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)';
+    const iconBg = isDark ? 'rgba(239, 68, 68, 0.18)' : '#fee2e2';
+    const iconColor = isDark ? '#f87171' : '#dc2626';
+    const cancelBtnBg = isDark ? 'rgba(255, 255, 255, 0.08)' : '#f1f5f9';
+    const cancelBtnText = isDark ? '#e2e8f0' : '#334155';
+    const exitBtnBg = isDark ? '#ef4444' : '#dc2626';
+    const exitBtnText = '#ffffff';
+
+    const overlay = document.createElement('div');
+    overlay.id = '__m3_native_exit_dialog__';
+    overlay.style.cssText = [
+      'position: fixed',
+      'inset: 0',
+      'z-index: 2147483647',
+      'background: rgba(0, 0, 0, 0.62)',
+      'backdrop-filter: blur(8px)',
+      '-webkit-backdrop-filter: blur(8px)',
+      'display: flex',
+      'align-items: center',
+      'justify-content: center',
+      'padding: 24px',
+      'opacity: 0',
+      'transition: opacity 0.2s cubic-bezier(0, 0, 0.2, 1)',
+      'font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      'box-sizing: border-box'
+    ].join(';');
+
+    const card = document.createElement('div');
+    card.style.cssText = [
+      'background: ' + surfaceBg,
+      'color: ' + textColor,
+      'width: 100%',
+      'max-width: 330px',
+      'border-radius: 28px',
+      'padding: 24px',
+      'box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px ' + borderColor,
+      'text-align: center',
+      'transform: scale(0.9)',
+      'transition: transform 0.24s cubic-bezier(0.1, 0.9, 0.2, 1)',
+      'box-sizing: border-box'
+    ].join(';');
+
+    card.innerHTML = `
+      <div style="width: 56px; height: 56px; border-radius: 28px; background: ${iconBg}; color: ${iconColor}; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 16px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+          <polyline points="16 17 21 12 16 7"></polyline>
+          <line x1="21" y1="12" x2="9" y2="12"></line>
+        </svg>
+      </div>
+      <h3 style="margin: 0 0 8px 0; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; color: ${textColor}; line-height: 1.3;">Exit Application?</h3>
+      <p style="margin: 0 0 24px 0; font-size: 14px; color: ${subtextColor}; line-height: 1.45;">Are you sure you want to exit?</p>
+      <div style="display: flex; gap: 12px;">
+        <button id="__m3_exit_cancel__" style="flex: 1; padding: 12px 16px; border-radius: 24px; background: ${cancelBtnBg}; color: ${cancelBtnText}; border: none; font-size: 14.5px; font-weight: 600; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent;">Cancel</button>
+        <button id="__m3_exit_confirm__" style="flex: 1; padding: 12px 16px; border-radius: 24px; background: ${exitBtnBg}; color: ${exitBtnText}; border: none; font-size: 14.5px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35); outline: none; -webkit-tap-highlight-color: transparent;">Exit</button>
+      </div>
+    `;
+
+    overlay.appendChild(card);
+    if (document.body) {
+      document.body.appendChild(overlay);
+    } else {
+      (document.documentElement || document).appendChild(overlay);
+    }
+
+    if (typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(25); } catch (_) {}
+    }
+
+    requestAnimationFrame(() => {
+      overlay.style.opacity = '1';
+      card.style.transform = 'scale(1)';
+    });
+
+    function dismissDialog() {
+      overlay.style.opacity = '0';
+      card.style.transform = 'scale(0.9)';
+      setTimeout(() => {
+        if (overlay.parentNode) {
+          overlay.parentNode.removeChild(overlay);
+        }
+      }, 200);
+      cancelExit();
+    }
+
+    const cancelBtn = document.getElementById('__m3_exit_cancel__');
+    const confirmBtn = document.getElementById('__m3_exit_confirm__');
+
+    if (cancelBtn) {
+      cancelBtn.onclick = function(e) {
+        e.stopPropagation();
+        dismissDialog();
+      };
+    }
+
+    if (confirmBtn) {
+      confirmBtn.onclick = function(e) {
+        e.stopPropagation();
+        confirmExit();
+      };
+    }
+
+    overlay.onclick = function(e) {
+      if (e.target === overlay) {
+        dismissDialog();
+      }
+    };
+  }
+
   function cancelExit() {
     console.log('[NativeBridge] cancelExit() invoked.');
     diagState.back.htmlResponse = 'CANCEL';
     diagState.back.dialogState = 'closed';
     diagState.back.nativeDecision = 'stay_open';
+
+    const m3Dialog = document.getElementById('__m3_native_exit_dialog__');
+    if (m3Dialog && m3Dialog.parentNode) {
+      m3Dialog.parentNode.removeChild(m3Dialog);
+    }
 
     const customExitDialog = document.querySelector(
       '#app-exit-modal, #exit-dialog, #exit-modal, #leave-confirm-modal, #confirm-exit, #quit-dialog, .exit-modal, .exit-dialog, [data-exit-dialog]'
@@ -239,6 +383,11 @@ class NativeBridgeScript {
     diagState.back.dialogState = 'closed';
     diagState.back.nativeDecision = 'finishAffinity';
 
+    const m3Dialog = document.getElementById('__m3_native_exit_dialog__');
+    if (m3Dialog && m3Dialog.parentNode) {
+      m3Dialog.parentNode.removeChild(m3Dialog);
+    }
+
     if (hasAndroidBridge && typeof window.AndroidBridge.confirmExit === 'function') {
       window.AndroidBridge.confirmExit();
       return;
@@ -262,18 +411,31 @@ class NativeBridgeScript {
 
   /**
    * Back Button Dispatcher:
-   * 1. If non-exit modal is open (lightbox/dialog), dismisses it.
-   * 2. If preserveHtmlExitDialog is false, suppresses HTML exit dialogs and returns 'NOT_HANDLED' so native Material 3 exit dialog shows.
-   * 3. If preserveHtmlExitDialog is true, performs asynchronous handshake with HTML exit modal.
+   * 1. If Material 3 exit dialog is open, dismisses it.
+   * 2. If non-exit modal is open (lightbox/dropdown), dismisses it.
+   * 3. If useNativeExitDialog is true, presents the polished Material 3 Exit Dialog.
+   * 4. If preserveHtmlExitDialog is true, performs handshake with custom HTML modal.
    */
   function handleBackPress() {
     console.log('[NativeBridge] handleBackPress() invoked. Config:', bridgeConfig);
     diagState.back.url = window.location.href;
     diagState.back.historyLength = window.history.length;
 
+    // 0. If Material 3 Exit Dialog is already open, hardware back dismisses it smoothly
+    const openM3Dialog = document.getElementById('__m3_native_exit_dialog__');
+    if (openM3Dialog) {
+      console.log('[NativeBridge] M3 Exit Dialog is currently open. Dismissing dialog.');
+      if (openM3Dialog.parentNode) {
+        openM3Dialog.parentNode.removeChild(openM3Dialog);
+      }
+      cancelExit();
+      diagState.back.htmlResponse = 'MODAL_CLOSED';
+      diagState.back.nativeDecision = 'stay_open';
+      return 'MODAL_CLOSED';
+    }
+
     // 1. If preserveHtmlExitDialog is false:
-    // User explicitly wants Native Material 3 Exit Dialog or direct exit!
-    // Cleanly suppress all HTML exit modals so findVisibleModal() won't detect them.
+    // Suppress any existing HTML exit dialogs cleanly
     if (!bridgeConfig.preserveHtmlExitDialog) {
       try {
         window.handleHardwareBackButton = undefined;
@@ -314,10 +476,22 @@ class NativeBridgeScript {
         return 'MODAL_CLOSED';
       }
 
-      // No non-exit modal is open -> return 'NOT_HANDLED' so Android Java displays native Material 3 exit dialog
+      // If useNativeExitDialog is enabled, show the polished Material 3 Exit Dialog!
+      if (bridgeConfig.useNativeExitDialog) {
+        showMaterial3ExitDialog();
+        diagState.back.htmlResponse = 'HANDSHAKE_STARTED';
+        diagState.back.dialogState = 'waiting';
+        diagState.back.nativeDecision = 'waiting_for_user';
+        if (hasAndroidBridge && typeof window.AndroidBridge.onHtmlExitHandshakeStarted === 'function') {
+          window.AndroidBridge.onHtmlExitHandshakeStarted();
+        }
+        return 'HANDSHAKE_STARTED';
+      }
+
+      // If useNativeExitDialog is false, direct exit
       diagState.back.htmlResponse = 'NOT_HANDLED';
       diagState.back.dialogState = 'closed';
-      diagState.back.nativeDecision = bridgeConfig.useNativeExitDialog ? 'native_dialog' : 'finishAffinity';
+      diagState.back.nativeDecision = 'finishAffinity';
       return 'NOT_HANDLED';
     }
 
