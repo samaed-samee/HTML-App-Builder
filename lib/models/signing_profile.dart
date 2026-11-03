@@ -16,6 +16,13 @@ class SigningProfile {
     required this.createdAt,
   });
 
+  /// Checks if this profile is the built-in system default key.
+  bool get isBuiltInDefault =>
+      isDefault ||
+      id == 'profile_builtin_default' ||
+      profileName.toLowerCase().contains('standard release') ||
+      keystorePath.contains('standard_release.keystore');
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,

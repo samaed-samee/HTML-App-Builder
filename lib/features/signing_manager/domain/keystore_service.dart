@@ -41,7 +41,7 @@ class KeystoreService {
     await _secureStorage.saveKeystorePassword(params.keyAlias, params.keystorePassword);
 
     final profile = SigningProfile(
-      id: 'profile_${DateTime.now().millisecondsSinceEpoch}',
+      id: isDefault ? 'profile_builtin_default' : 'profile_${DateTime.now().millisecondsSinceEpoch}',
       profileName: profileName,
       keystorePath: keystoreFile.path,
       keyAlias: params.keyAlias,
@@ -103,7 +103,7 @@ class KeystoreService {
   }
 
   /// Returns the default signing profile or generates a verified default.
-  Future<SigningProfile> getOrCreateDefaultProfile() async {
+  Future<SigningProfile> getOrCreateDefaultProfile({String? appName}) async {
     final db = await _appDatabase.database;
     final maps = await db.query(
       DatabaseTables.tableSigningProfiles,
@@ -116,17 +116,17 @@ class KeystoreService {
     }
 
     return await generateKeystore(
-      profileName: 'Standard Release Key',
+      profileName: 'Standard Release Key (Default)',
       isDefault: true,
-      params: const KeystoreParams(
+      params: KeystoreParams(
         fileName: 'standard_release.keystore',
         keystorePassword: 'AppBuilderPassword123',
         keyAlias: 'release',
         keyPassword: 'AppBuilderPassword123',
-        commonName: 'Android App Developer',
-        organization: 'Mobile Studio',
-        city: 'City',
-        state: 'State',
+        commonName: (appName != null && appName.trim().isNotEmpty) ? appName.trim() : 'HTML Web App',
+        organization: (appName != null && appName.trim().isNotEmpty) ? '${appName.trim()} Studio' : 'HTML App Publisher',
+        city: 'San Francisco',
+        state: 'CA',
         countryCode: 'US',
       ),
     );
@@ -140,7 +140,7 @@ class KeystoreService {
     if (!await keystoreFile.exists()) {
       await KeystoreGenerator.generateKeystore(
         outputFile: keystoreFile,
-        params: const KeystoreParams(
+        params: KeystoreParams(
           fileName: 'debug.keystore',
           keystorePassword: 'androiddebugkey',
           keyAlias: 'androiddebugkey',

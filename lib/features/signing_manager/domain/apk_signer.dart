@@ -52,6 +52,8 @@ class ApkSigner {
     String? keystorePath,
     String? keystorePassword,
     String? keyPassword,
+    String? appName,
+    bool isDebug = false,
     RSAPrivateKey? privateKey,
     RSAPublicKey? publicKey,
   }) async {
@@ -64,6 +66,8 @@ class ApkSigner {
         'keystorePath': keystorePath,
         'keystorePassword': keystorePassword,
         'keyPassword': keyPassword,
+        'appName': appName,
+        'isDebug': isDebug,
       });
 
       if (result != null && result['success'] == true) {

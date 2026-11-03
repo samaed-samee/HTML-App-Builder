@@ -158,6 +158,7 @@ class AxmlModifier {
     required String appName,
     required List<String> approvedPermissions,
     String orientation = 'unspecified',
+    bool isDebug = false,
   }) {
     final byteData = ByteData.sublistView(sourceBytes);
     final headerSize = byteData.getUint16(2, Endian.little);
@@ -331,6 +332,24 @@ class AxmlModifier {
             // Omit unapproved permission START chunk
             keepCurrentTag = false;
           }
+        } else if (tagName == 'application') {
+          // Adjust debuggable attribute: false (0x0) for signed/release, true (0xffffffff) for debug
+          final appData = ByteData.sublistView(cBytes);
+          final attrStart = appData.getUint16(24, Endian.little);
+          final attrSize = appData.getUint16(26, Endian.little);
+          final attrCount = appData.getUint16(28, Endian.little);
+
+          for (int a = 0; a < attrCount; a++) {
+            final aOffset = 16 + attrStart + (a * attrSize);
+            final aNameIdx = appData.getInt32(aOffset + 4, Endian.little);
+            final aName = (aNameIdx >= 0 && aNameIdx < oldStrings.length) ? oldStrings[aNameIdx] : '';
+            if (aName == 'debuggable') {
+              // 0x12 is TYPE_INT_BOOLEAN: 0x00000000 = false, 0xffffffff = true
+              appData.setUint32(aOffset + 16, isDebug ? 0xffffffff : 0x00000000, Endian.little);
+            }
+          }
+          keepCurrentTag = true;
+          chunks.add(cBytes);
         } else if (tagName == 'activity') {
           final mData = ByteData.sublistView(cBytes);
           final oldAttrCount = mData.getUint16(28, Endian.little);

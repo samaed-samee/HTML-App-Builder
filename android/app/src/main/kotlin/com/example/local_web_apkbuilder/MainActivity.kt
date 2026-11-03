@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -86,6 +87,8 @@ class MainActivity : FlutterActivity() {
                     val keystorePassword = call.argument<String>("keystorePassword")
                     val keyAlias = call.argument<String>("keyAlias")
                     val keyPassword = call.argument<String>("keyPassword")
+                    val appName = call.argument<String>("appName")
+                    val isDebug = call.argument<Boolean>("isDebug") ?: false
 
                     if (inputApkPath == null || outputApkPath == null) {
                         result.error("INVALID_ARGS", "inputApkPath and outputApkPath are required", null)
@@ -103,7 +106,9 @@ class MainActivity : FlutterActivity() {
                                 keystorePath = keystorePath,
                                 keystorePassword = keystorePassword,
                                 keyAlias = keyAlias,
-                                keyPassword = keyPassword
+                                keyPassword = keyPassword,
+                                appName = appName,
+                                isDebug = isDebug
                             )
 
                             Handler(Looper.getMainLooper()).post {
@@ -268,23 +273,34 @@ class MainActivity : FlutterActivity() {
         keystorePath: String?,
         keystorePassword: String?,
         keyAlias: String?,
-        keyPassword: String?
+        keyPassword: String?,
+        appName: String? = null,
+        isDebug: Boolean = false
     ): Boolean {
         var privateKey: PrivateKey? = null
         var certificate: X509Certificate? = null
+        var effectiveAlias = keyAlias
 
         // 1. Try loading from provided PKCS#12 / JKS keystore
         if (!keystorePath.isNullOrEmpty() && !keystorePassword.isNullOrEmpty() && !keyAlias.isNullOrEmpty()) {
             val ksFile = File(keystorePath)
             if (ksFile.exists()) {
                 try {
-                    val ks = KeyStore.getInstance("PKCS12")
-                    FileInputStream(ksFile).use { fis ->
-                        ks.load(fis, keystorePassword.toCharArray())
+                    val formats = listOf("PKCS12", "JKS", "BKS", KeyStore.getDefaultType())
+                    var loadedKs: KeyStore? = null
+                    for (fmt in formats) {
+                        try {
+                            val candidate = KeyStore.getInstance(fmt)
+                            FileInputStream(ksFile).use { fis -> candidate.load(fis, keystorePassword.toCharArray()) }
+                            loadedKs = candidate
+                            break
+                        } catch (_: Exception) {}
                     }
-                    val pass = (keyPassword ?: keystorePassword).toCharArray()
-                    privateKey = ks.getKey(keyAlias, pass) as? PrivateKey
-                    certificate = ks.getCertificate(keyAlias) as? X509Certificate
+                    if (loadedKs != null) {
+                        val pass = (keyPassword ?: keystorePassword).toCharArray()
+                        privateKey = loadedKs.getKey(keyAlias, pass) as? PrivateKey
+                        certificate = loadedKs.getCertificate(keyAlias) as? X509Certificate
+                    }
                 } catch (e: Exception) {
                     // Fall back to debug keystore below
                 }
@@ -293,7 +309,13 @@ class MainActivity : FlutterActivity() {
 
         // 2. If no keystore or failed, generate/use default debug key
         if (privateKey == null || certificate == null) {
-            val debugPair = getOrCreateDefaultDebugKey()
+            val debugPair = if (isDebug) {
+                effectiveAlias = "androiddebugkey"
+                getOrCreateDefaultDebugKey()
+            } else {
+                effectiveAlias = "release"
+                getOrCreateDefaultReleaseKey(appName)
+            }
             privateKey = debugPair.first
             certificate = debugPair.second
         }
@@ -308,7 +330,7 @@ class MainActivity : FlutterActivity() {
             zipalignApk(inputFile, alignedInputFile)
 
             val signerConfig = ApkSigner.SignerConfig.Builder(
-                keyAlias ?: "androiddebugkey",
+                effectiveAlias ?: keyAlias ?: if (isDebug) "androiddebugkey" else "release",
                 privateKey,
                 listOf(certificate)
             ).build()
@@ -442,8 +464,12 @@ class MainActivity : FlutterActivity() {
         if (keyStore.containsAlias(alias)) {
             val entry = keyStore.getEntry(alias, null)
             if (entry is KeyStore.PrivateKeyEntry) {
-                return Pair(entry.privateKey, entry.certificate as X509Certificate)
+                val cert = entry.certificate as? X509Certificate
+                if (cert != null && !cert.subjectDN.name.contains("Android Debug")) {
+                    return Pair(entry.privateKey, cert)
+                }
             }
+            try { keyStore.deleteEntry(alias) } catch (_: Exception) {}
         }
 
         val kpg = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
@@ -469,6 +495,50 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
+     * Gets or generates an official RSA 2048-bit release key and X.509 certificate using AndroidKeyStore.
+     * Uses dynamic application details for the Certificate Subject to ensure clean, legitimate
+     * certificate signatures without debug or dummy placeholders that trigger Play Protect scan warnings.
+     */
+    private fun getOrCreateDefaultReleaseKey(appName: String?): Pair<PrivateKey, X509Certificate> {
+        val cleanName = if (!appName.isNullOrBlank()) appName.trim() else "HTML Web App"
+        val cleanOrg = "$cleanName Studio"
+        val alias = "LocalAppBuilderReleaseKey"
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+        if (keyStore.containsAlias(alias)) {
+            val entry = keyStore.getEntry(alias, null)
+            if (entry is KeyStore.PrivateKeyEntry) {
+                val cert = entry.certificate as? X509Certificate
+                if (cert != null && !cert.subjectDN.name.contains("Android Debug")) {
+                    return Pair(entry.privateKey, cert)
+                }
+            }
+            try { keyStore.deleteEntry(alias) } catch (_: Exception) {}
+        }
+
+        val kpg = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+        )
+            .setAlgorithmParameterSpec(RSAKeyGenParameterSpec(2048, RSAKeyGenParameterSpec.F4))
+            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
+            .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+            .setCertificateSubject(X500Principal("CN=$cleanName, OU=Release, O=$cleanOrg, C=US"))
+            .setCertificateSerialNumber(BigInteger.valueOf(System.currentTimeMillis()))
+            .setCertificateNotBefore(Date(System.currentTimeMillis() - 1000L * 60 * 60 * 24))
+            .setCertificateNotAfter(Date(System.currentTimeMillis() + 1000L * 60 * 60 * 24 * 365 * 30))
+            .build()
+
+        kpg.initialize(spec)
+        kpg.generateKeyPair()
+
+        val cert = keyStore.getCertificate(alias) as X509Certificate
+        val privKey = keyStore.getKey(alias, null) as PrivateKey
+        return Pair(privKey, cert)
+    }
+
+    /**
      * Installs the APK via Android's PackageInstaller session, listening for detailed status callbacks.
      */
     private fun installViaPackageInstallerSession(apkFile: File): Boolean {
@@ -477,6 +547,9 @@ class MainActivity : FlutterActivity() {
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                params.setInstallReason(PackageManager.INSTALL_REASON_USER)
             }
             val sessionId = packageInstaller.createSession(params)
             val session = packageInstaller.openSession(sessionId)

@@ -66,6 +66,16 @@ class LocalBuildEngine {
     }
 
     try {
+      if (buildType == BuildType.releaseAab) {
+        final isBuiltIn = signingProfile == null || signingProfile.isBuiltInDefault;
+        if (isBuiltIn) {
+          throw Exception(
+            'Release AAB bundle generation requires a custom generated or imported keystore profile. '
+            'Built-in default keys are not allowed for Google Play Store upload.',
+          );
+        }
+      }
+
       // Step 1: Validate imported project
       yield const BuildProgressEvent(
         progress: 0.10,
@@ -366,6 +376,7 @@ class LocalBuildEngine {
                 appName: configuration.appName,
                 approvedPermissions: effectivePermissionsList,
                 orientation: configuration.orientation,
+                isDebug: buildType == BuildType.debugApk,
               );
               outputArchive.addFile(ArchiveFile(
                 isAab ? 'base/$normalizedName' : normalizedName,
@@ -480,7 +491,7 @@ class LocalBuildEngine {
 
         final profile = (buildType == BuildType.debugApk)
             ? await _keystoreService.getOrCreateDebugProfile()
-            : (signingProfile ?? await _keystoreService.getOrCreateDefaultProfile());
+            : (signingProfile ?? await _keystoreService.getOrCreateDefaultProfile(appName: configuration.appName));
         final alias = profile.keyAlias;
         final keyPass = (buildType == BuildType.debugApk)
             ? 'androiddebugkey'
@@ -492,9 +503,11 @@ class LocalBuildEngine {
             unsignedApk: unsignedOutputFile,
             signedApkOutput: finalOutputFile,
             alias: alias,
-            keystorePath: profile.keystorePath,
-            keystorePassword: keyPass,
-            keyPassword: keyPass,
+            keystorePath: profile.isBuiltInDefault ? null : profile.keystorePath,
+            keystorePassword: profile.isBuiltInDefault ? null : keyPass,
+            keyPassword: profile.isBuiltInDefault ? null : keyPass,
+            appName: configuration.appName,
+            isDebug: buildType == BuildType.debugApk,
           );
         } else {
           await unsignedOutputFile.copy(finalOutputFile.path);

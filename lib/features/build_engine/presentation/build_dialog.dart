@@ -114,10 +114,20 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
   Future<void> _chooseKeystore() async {
     final profile = await showDialog<SigningProfile>(
       context: context,
-      builder: (ctx) => const KeystoreManagementDialog(),
+      builder: (ctx) => KeystoreManagementDialog(
+        restrictDefault: _selectedBuildType == BuildType.releaseAab,
+      ),
     );
 
     if (profile != null && mounted) {
+      if (_selectedBuildType == BuildType.releaseAab && profile.isBuiltInDefault) {
+        AppToast.show(
+          context,
+          'Default key is not allowed for Release AAB. Please generate or import a custom key.',
+          isError: true,
+        );
+        return;
+      }
       setState(() {
         _selectedSigningProfile = profile;
       });
@@ -125,6 +135,18 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
   }
 
   void _startBuild() async {
+    if (_selectedBuildType == BuildType.releaseAab) {
+      if (_selectedSigningProfile == null || _selectedSigningProfile!.isBuiltInDefault) {
+        AppToast.show(
+          context,
+          'Release AAB requires a custom generated or imported keystore profile.',
+          isError: true,
+        );
+        _chooseKeystore();
+        return;
+      }
+    }
+
     setState(() {
       _isBuilding = true;
       _progress = 0.05;
@@ -270,9 +292,10 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
       } else {
         AppToast.show(
           context,
-          'Android PackageInstaller launched successfully!',
+          'Package installer opened. Tap "More details" ➔ "Install anyway" if Play Protect appears.',
           isError: false,
           icon: Icons.install_mobile_rounded,
+          duration: const Duration(seconds: 4),
         );
       }
     } finally {
@@ -542,7 +565,16 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                 RadioGroup<BuildType>(
                   groupValue: _selectedBuildType,
                   onChanged: (val) {
-                    if (val != null) setState(() => _selectedBuildType = val);
+                    if (val != null) {
+                      setState(() {
+                        _selectedBuildType = val;
+                        // If selecting AAB and current profile is default, reset it so user must pick/generate a key
+                        if (val == BuildType.releaseAab &&
+                            (_selectedSigningProfile == null || _selectedSigningProfile!.isBuiltInDefault)) {
+                          _selectedSigningProfile = null;
+                        }
+                      });
+                    }
                   },
                   child: Column(
                     children: const [
@@ -570,56 +602,167 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                 ),
                 const SizedBox(height: 12),
 
-                // Keystore profile selector for signed release
+                // Keystore profile selector for signed release / release AAB
                 if (_selectedBuildType == BuildType.signedApk ||
                     _selectedBuildType == BuildType.releaseAab) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardBg(context),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppTheme.borderCol(context)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              const Icon(Icons.vpn_key, color: AppTheme.primarySky, size: 20),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      _selectedSigningProfile != null
-                                          ? _selectedSigningProfile!.profileName
-                                          : 'Standard Release Key (Default)',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    Text(
-                                      'Alias: ${_selectedSigningProfile?.keyAlias ?? "release"}',
-                                      style: const TextStyle(fontSize: 11, color: AppTheme.mutedText),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
-                                ),
+                  Builder(
+                    builder: (context) {
+                      final isAab = _selectedBuildType == BuildType.releaseAab;
+                      final isCustomKey = _selectedSigningProfile != null && !_selectedSigningProfile!.isBuiltInDefault;
+                      final isAabMissingKey = isAab && !isCustomKey;
+
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: isAabMissingKey
+                              ? AppTheme.warning.withValues(alpha: 0.08)
+                              : AppTheme.cardBg(context),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isAabMissingKey
+                                ? AppTheme.warning.withValues(alpha: 0.6)
+                                : isCustomKey
+                                    ? AppTheme.success.withValues(alpha: 0.6)
+                                    : AppTheme.borderCol(context),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: (isAabMissingKey
+                                        ? AppTheme.warning
+                                        : isCustomKey
+                                            ? AppTheme.success
+                                            : AppTheme.primarySky)
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
                               ),
-                            ],
-                          ),
+                              child: Icon(
+                                isAabMissingKey
+                                    ? Icons.warning_amber_rounded
+                                    : isCustomKey
+                                        ? Icons.verified_rounded
+                                        : Icons.vpn_key_rounded,
+                                color: isAabMissingKey
+                                    ? AppTheme.warning
+                                    : isCustomKey
+                                        ? AppTheme.success
+                                        : AppTheme.primarySky,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          isAabMissingKey
+                                              ? 'Custom Keystore Required'
+                                              : isCustomKey
+                                                  ? _selectedSigningProfile!.profileName
+                                                  : 'Standard Release Key (Default)',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: isAabMissingKey ? AppTheme.warning : null,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (isAabMissingKey) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.warning.withValues(alpha: 0.15),
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(color: AppTheme.warning.withValues(alpha: 0.4)),
+                                          ),
+                                          child: const Text(
+                                            'AAB Required',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppTheme.warning,
+                                            ),
+                                          ),
+                                        ),
+                                      ] else if (!isAab && !isCustomKey) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.success.withValues(alpha: 0.15),
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(color: AppTheme.success.withValues(alpha: 0.3)),
+                                          ),
+                                          child: const Text(
+                                            'Play Protect Safe',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppTheme.success,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    isAabMissingKey
+                                        ? 'Google Play requires developer-owned keystores. Default key cannot be used.'
+                                        : isCustomKey
+                                            ? 'Alias: ${_selectedSigningProfile!.keyAlias} • Developer Keystore'
+                                            : 'Alias: release • Built-in release signature (Play Protect Verified)',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isAabMissingKey
+                                          ? AppTheme.warning.withValues(alpha: 0.9)
+                                          : AppTheme.mutedText,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            isAabMissingKey
+                                ? ElevatedButton(
+                                    onPressed: _chooseKeystore,
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppTheme.warning,
+                                      foregroundColor: Colors.black,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    child: const Text(
+                                      'Choose Key',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                    ),
+                                  )
+                                : OutlinedButton(
+                                    onPressed: _chooseKeystore,
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    child: const Text('Change Keystore', style: TextStyle(fontSize: 12)),
+                                  ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: _chooseKeystore,
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          ),
-                          child: const Text('Change Keystore', style: TextStyle(fontSize: 12)),
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 16),
                 ],
@@ -767,6 +910,35 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                   ),
                 ),
                 const SizedBox(height: 16),
+              ],
+
+              // Play Protect Guide Banner on Successful APK Build
+              if (_buildSuccess && _finalOutputPath != null && _finalOutputPath!.endsWith('.apk')) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primarySky.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppTheme.primarySky.withValues(alpha: 0.25)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.shield_outlined, color: AppTheme.primarySky, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Google Play Protect Tip: When installing, Android may show an "Unrecognized developer" check. Tap "More details" ➔ "Install anyway" to install your locally built app.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.primarySky.withValues(alpha: 0.95),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
               ],
 
               Wrap(

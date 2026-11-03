@@ -9,7 +9,12 @@ import '../domain/keystore_generator.dart';
 import '../domain/keystore_service.dart';
 
 class KeystoreManagementDialog extends ConsumerStatefulWidget {
-  const KeystoreManagementDialog({super.key});
+  final bool restrictDefault;
+
+  const KeystoreManagementDialog({
+    super.key,
+    this.restrictDefault = false,
+  });
 
   @override
   ConsumerState<KeystoreManagementDialog> createState() => _KeystoreManagementDialogState();
@@ -50,7 +55,13 @@ class _KeystoreManagementDialogState extends ConsumerState<KeystoreManagementDia
     final service = KeystoreService(fileStorageService: storage, appDatabase: db);
     final list = await service.getAllProfiles();
     if (mounted) {
-      setState(() => _profiles = list);
+      final hasCustomKey = list.any((p) => !p.isBuiltInDefault);
+      setState(() {
+        _profiles = list;
+        if (widget.restrictDefault && !hasCustomKey) {
+          _selectedTab = 1;
+        }
+      });
     }
   }
 
@@ -95,7 +106,7 @@ class _KeystoreManagementDialogState extends ConsumerState<KeystoreManagementDia
 
       final profile = await service.generateKeystore(
         profileName: 'Release Key ($alias)',
-        isDefault: true,
+        isDefault: false,
         params: KeystoreParams(
           fileName: fileName,
           keystorePassword: pass,
@@ -244,6 +255,29 @@ class _KeystoreManagementDialogState extends ConsumerState<KeystoreManagementDia
 
               if (_selectedTab == 0) ...[
                 // Saved Profiles List
+                if (widget.restrictDefault) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.warning.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppTheme.warning.withValues(alpha: 0.3)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.info_outline, color: AppTheme.warning, size: 18),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Google Play requires developer-owned keystores for AAB. Default keys are blocked for AAB builds.',
+                            style: TextStyle(fontSize: 12, color: AppTheme.warning),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (_profiles.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
@@ -256,15 +290,120 @@ class _KeystoreManagementDialogState extends ConsumerState<KeystoreManagementDia
                   )
                 else
                   ..._profiles.map((p) {
+                    final isBlocked = widget.restrictDefault && p.isBuiltInDefault;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: const Icon(Icons.key, color: AppTheme.primarySky),
-                        title: Text(p.profileName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                        subtitle: Text('Alias: ${p.keyAlias}\nPath: ${p.keystorePath}', style: const TextStyle(fontSize: 11, color: AppTheme.mutedText)),
-                        trailing: ElevatedButton(
-                          onPressed: () => Navigator.pop(context, p),
-                          child: const Text('Use Key'),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(
+                          color: isBlocked
+                              ? AppTheme.error.withValues(alpha: 0.3)
+                              : AppTheme.borderCol(context),
+                        ),
+                      ),
+                      color: isBlocked
+                          ? AppTheme.error.withValues(alpha: 0.04)
+                          : AppTheme.cardBg(context),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: (isBlocked ? AppTheme.error : AppTheme.primarySky)
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                isBlocked ? Icons.lock_outline_rounded : Icons.vpn_key_rounded,
+                                color: isBlocked ? AppTheme.error : AppTheme.primarySky,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          p.profileName,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: isBlocked ? AppTheme.mutedText : null,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (p.isBuiltInDefault) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: (isBlocked ? AppTheme.error : AppTheme.primarySky)
+                                                .withValues(alpha: 0.15),
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(
+                                              color: (isBlocked ? AppTheme.error : AppTheme.primarySky)
+                                                  .withValues(alpha: 0.4),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            isBlocked ? 'Blocked for AAB' : 'Default Key',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: isBlocked ? AppTheme.error : AppTheme.primarySky,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    isBlocked
+                                        ? 'Default keys are not accepted by Google Play Console. Please select or create a custom key.'
+                                        : 'Alias: ${p.keyAlias}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isBlocked
+                                          ? AppTheme.error.withValues(alpha: 0.85)
+                                          : AppTheme.mutedText,
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            ElevatedButton(
+                              onPressed: isBlocked ? null : () => Navigator.pop(context, p),
+                              style: ElevatedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: isBlocked ? Colors.grey.withValues(alpha: 0.15) : null,
+                              ),
+                              child: Text(
+                                isBlocked ? 'Blocked' : 'Use Key',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isBlocked ? AppTheme.mutedText : null,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );
