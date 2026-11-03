@@ -230,15 +230,21 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             title: const Row(
               children: [
                 Icon(Icons.security, color: AppTheme.warning),
-                SizedBox(width: 8),
-                Text('Install Permission Required'),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Install Permission Required',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ),
               ],
             ),
             content: const Text(
-              'Android 15 requires you to grant "Install unknown apps" permission for HTML App Builder before installing packages.\n\nOpen Android Settings now to enable permission?',
+              'Android requires you to grant "Install unknown apps" permission for HTML App Builder before installing packages.\n\nOpen Android Settings now to enable permission?',
             ),
             actions: [
               TextButton(
