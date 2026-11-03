@@ -240,12 +240,16 @@ public class MainActivity extends BridgeActivity {
     private boolean showNavigationBar = ${configuration.showNavigationBar};
     private String navigationBarColor = "${configuration.navigationBarColor}";
     private String navigationBarIconColor = "${configuration.navigationBarIconColor}";
+    private boolean useNativeExitDialog = ${configuration.useNativeExitDialog};
+    private boolean preserveHtmlExitDialog = ${configuration.preserveHtmlExitDialog};
+    private boolean enableHistoryNavigation = ${configuration.enableHistoryNavigation};
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         loadDisplayConfig();
         applyDisplaySettings();
+        setupModernBackNavigation();
     }
 
     @Override
@@ -279,6 +283,9 @@ public class MainActivity extends BridgeActivity {
             showNavigationBar = json.optBoolean("showNavigationBar", showNavigationBar);
             navigationBarColor = json.optString("navigationBarColor", navigationBarColor);
             navigationBarIconColor = json.optString("navigationBarIconColor", navigationBarIconColor);
+            useNativeExitDialog = json.optBoolean("useNativeExitDialog", useNativeExitDialog);
+            preserveHtmlExitDialog = json.optBoolean("preserveHtmlExitDialog", preserveHtmlExitDialog);
+            enableHistoryNavigation = json.optBoolean("enableHistoryNavigation", enableHistoryNavigation);
         } catch (Exception ignored) {
         }
     }
@@ -398,6 +405,55 @@ public class MainActivity extends BridgeActivity {
         int b = Color.blue(color);
         double luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
         return luminance > 0.5;
+    }
+
+    private void setupModernBackNavigation() {
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                performBackPressedFlow();
+            }
+        });
+    }
+
+    private void performBackPressedFlow() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            if (useNativeExitDialog) {
+                showNativeExitConfirmation();
+            } else {
+                finish();
+            }
+            return;
+        }
+
+        getBridge().getWebView().evaluateJavascript(
+            "typeof window.NativeApp !== 'undefined' && typeof window.NativeApp.handleBackPress === 'function' ? window.NativeApp.handleBackPress() : 'NOT_HANDLED';",
+            result -> {
+                String clean = result != null ? result.replace(String.valueOf('"'), "").trim() : "NOT_HANDLED";
+                if ("MODAL_CLOSED".equalsIgnoreCase(clean) || "HANDSHAKE_STARTED".equalsIgnoreCase(clean) || "HANDLED_BY_WEB_APP".equalsIgnoreCase(clean)) {
+                    return;
+                }
+                if (enableHistoryNavigation && getBridge().getWebView().canGoBack()) {
+                    getBridge().getWebView().goBack();
+                    return;
+                }
+                if (useNativeExitDialog) {
+                    showNativeExitConfirmation();
+                } else {
+                    finishAffinity();
+                }
+            }
+        );
+    }
+
+    private void showNativeExitConfirmation() {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Exit Application")
+            .setMessage("Are you sure you want to exit?")
+            .setPositiveButton("Exit", (dialog, which) -> finishAffinity())
+            .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
+            .setCancelable(true)
+            .show();
     }
 }
 ''');

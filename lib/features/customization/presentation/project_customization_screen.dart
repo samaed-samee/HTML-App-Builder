@@ -753,7 +753,14 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
                     'Allows web app modal dialogs (e.g. "Do you want to quit?") to handle the back button without closing the app prematurely.',
                   ),
                   value: _preserveHtmlExitDialog,
-                  onChanged: (val) => setState(() => _preserveHtmlExitDialog = val),
+                  onChanged: (val) {
+                    setState(() {
+                      _preserveHtmlExitDialog = val;
+                      if (val) {
+                        _useNativeExitDialog = false;
+                      }
+                    });
+                  },
                 ),
                 const Divider(),
                 SwitchListTile(
@@ -771,7 +778,14 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
                     'Shows a polished Android native confirmation dialog when exiting the root page.',
                   ),
                   value: _useNativeExitDialog,
-                  onChanged: (val) => setState(() => _useNativeExitDialog = val),
+                  onChanged: (val) {
+                    setState(() {
+                      _useNativeExitDialog = val;
+                      if (val) {
+                        _preserveHtmlExitDialog = false;
+                      }
+                    });
+                  },
                 ),
               ],
             ),

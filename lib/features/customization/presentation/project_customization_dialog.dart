@@ -1362,7 +1362,14 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
                       title: const Text('Use Native Exit Confirmation Dialog', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                       subtitle: const Text('Shows Android native exit confirmation on root screen. Disabled by default to avoid duplicate dialogs.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
                       value: _useNativeExitDialog,
-                      onChanged: (val) => setState(() => _useNativeExitDialog = val),
+                      onChanged: (val) {
+                        setState(() {
+                          _useNativeExitDialog = val;
+                          if (val) {
+                            _preserveHtmlExitDialog = false;
+                          }
+                        });
+                      },
                     ),
                     const Divider(height: 16),
                     SwitchListTile(
@@ -1371,7 +1378,14 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
                       title: const Text('Preserve HTML Custom Exit Dialog', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                       subtitle: const Text('Enables the imported web application\'s custom exit dialog when pressing Back on root screen.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
                       value: _preserveHtmlExitDialog,
-                      onChanged: (val) => setState(() => _preserveHtmlExitDialog = val),
+                      onChanged: (val) {
+                        setState(() {
+                          _preserveHtmlExitDialog = val;
+                          if (val) {
+                            _useNativeExitDialog = false;
+                          }
+                        });
+                      },
                     ),
                     const Divider(height: 16),
                     SwitchListTile(

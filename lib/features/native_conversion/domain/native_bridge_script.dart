@@ -1,3 +1,5 @@
+import '../../../models/project_configuration.dart';
+
 /// Generates the framework-agnostic client-side JavaScript Native Feature Bridge.
 ///
 /// This script runs inside the WebView and provides seamless native Android
@@ -8,8 +10,24 @@ class NativeBridgeScript {
   static const String bridgeFileName = 'native_feature_bridge.js';
 
   /// Returns the complete client-side JavaScript content.
-  static String generate() {
-    return r'''
+  static String generate({ProjectConfiguration? configuration}) {
+    final useNativeExitDialog = configuration?.useNativeExitDialog ?? false;
+    final preserveHtmlExitDialog = configuration?.preserveHtmlExitDialog ?? true;
+    final enableHistoryNavigation = configuration?.enableHistoryNavigation ?? true;
+
+    final configBlock = '''
+  // Configuration injected at compile time
+  const bridgeConfig = {
+    useNativeExitDialog: $useNativeExitDialog,
+    preserveHtmlExitDialog: $preserveHtmlExitDialog,
+    enableHistoryNavigation: $enableHistoryNavigation,
+  };
+''';
+
+    return _jsTemplate.replaceFirst('/* __BRIDGE_CONFIG__ */', configBlock);
+  }
+
+  static const String _jsTemplate = r'''
 /**
  * HTML App Builder - Native Feature Bridge
  * Seamlessly connects standard web APIs to native Android capabilities.
@@ -17,6 +35,47 @@ class NativeBridgeScript {
  */
 (function() {
   'use strict';
+
+/* __BRIDGE_CONFIG__ */
+
+  // Read runtime configuration if available
+  if (typeof window.__APP_DISPLAY_CONFIG__ === 'object' && window.__APP_DISPLAY_CONFIG__ !== null) {
+    if (typeof window.__APP_DISPLAY_CONFIG__.useNativeExitDialog === 'boolean') {
+      bridgeConfig.useNativeExitDialog = window.__APP_DISPLAY_CONFIG__.useNativeExitDialog;
+    }
+    if (typeof window.__APP_DISPLAY_CONFIG__.preserveHtmlExitDialog === 'boolean') {
+      bridgeConfig.preserveHtmlExitDialog = window.__APP_DISPLAY_CONFIG__.preserveHtmlExitDialog;
+    }
+    if (typeof window.__APP_DISPLAY_CONFIG__.enableHistoryNavigation === 'boolean') {
+      bridgeConfig.enableHistoryNavigation = window.__APP_DISPLAY_CONFIG__.enableHistoryNavigation;
+    }
+  }
+
+  // When preserveHtmlExitDialog is false, suppress HTML exit modals via CSS
+  if (!bridgeConfig.preserveHtmlExitDialog) {
+    try {
+      const styleEl = document.createElement('style');
+      styleEl.id = 'apkbuilder-suppress-exit-dialog';
+      styleEl.textContent = '#app-exit-modal, #exit-dialog, #exit-modal, #leave-confirm-modal, #confirm-exit, #quit-dialog, .exit-modal, .exit-dialog, [data-exit-dialog] { display: none !important; }';
+      if (document.head) {
+        document.head.appendChild(styleEl);
+      } else {
+        document.addEventListener('DOMContentLoaded', function() {
+          if (document.head && !document.getElementById('apkbuilder-suppress-exit-dialog')) {
+            document.head.appendChild(styleEl);
+          }
+        });
+      }
+    } catch (_) {}
+
+    document.addEventListener('DOMContentLoaded', function() {
+      try {
+        if (typeof window.handleHardwareBackButton === 'function') {
+          window.handleHardwareBackButton = undefined;
+        }
+      } catch (_) {}
+    });
+  }
 
   // Detect Android Native Bridge or Capacitor availability
   const hasAndroidBridge = typeof window.AndroidBridge !== 'undefined';
@@ -157,9 +216,8 @@ class NativeBridgeScript {
     diagState.back.dialogState = 'closed';
     diagState.back.nativeDecision = 'stay_open';
 
-    // Hide any displayed exit dialog cleanly without leaving permanent inline styles
     const customExitDialog = document.querySelector(
-      '#app-exit-modal, #exit-dialog, #exit-modal, #leave-confirm-modal, #confirm-exit, #quit-dialog, [data-exit-dialog], .exit-dialog, .exit-modal, .confirm-exit'
+      '#app-exit-modal, #exit-dialog, #exit-modal, #leave-confirm-modal, #confirm-exit, #quit-dialog, .exit-modal, .exit-dialog, [data-exit-dialog]'
     );
     if (customExitDialog) {
       if (typeof customExitDialog.close === 'function') {
@@ -204,16 +262,91 @@ class NativeBridgeScript {
 
   /**
    * Back Button Dispatcher:
-   * 1. Invokes app-specific custom back handlers if defined (e.g. window.handleHardwareBackButton).
-   * 2. Preserves HTML custom exit dialogs via Asynchronous Handshake (#app-exit-modal, #exit-dialog, #leave-confirm-modal).
-   * 3. Native layer NEVER exits immediately!
+   * 1. If non-exit modal is open (lightbox/dialog), dismisses it.
+   * 2. If preserveHtmlExitDialog is false, suppresses HTML exit dialogs and returns 'NOT_HANDLED' so native Material 3 exit dialog shows.
+   * 3. If preserveHtmlExitDialog is true, performs asynchronous handshake with HTML exit modal.
    */
   function handleBackPress() {
-    console.log('[NativeBridge] handleBackPress() invoked.');
+    console.log('[NativeBridge] handleBackPress() invoked. Config:', bridgeConfig);
     diagState.back.url = window.location.href;
     diagState.back.historyLength = window.history.length;
 
-    // 1. If web application implements its own hardware back button handler (e.g. Truth or Dare)
+    // 1. If preserveHtmlExitDialog is false:
+    // User explicitly wants Native Material 3 Exit Dialog or direct exit!
+    // Cleanly suppress all HTML exit modals so findVisibleModal() won't detect them.
+    if (!bridgeConfig.preserveHtmlExitDialog) {
+      try {
+        window.handleHardwareBackButton = undefined;
+        const exitModals = document.querySelectorAll(
+          '#app-exit-modal, #exit-dialog, #exit-modal, #leave-confirm-modal, #confirm-exit, #quit-dialog, #exitModal, #exitDialog, #quitModal, #quitDialog, .exit-dialog, .exit-modal, .confirm-exit, .quit-dialog, .quit-modal, [data-exit-dialog], [data-exit-modal], [data-modal="exit"], [data-dialog="exit"]'
+        );
+        exitModals.forEach(el => {
+          if (typeof el.close === 'function') {
+            try { el.close(); } catch (_) {}
+          }
+          el.classList.add('hidden');
+          el.classList.remove('show', 'open', 'is-open', 'active-modal');
+          el.style.display = 'none';
+        });
+      } catch (_) {}
+
+      // Check for genuine open NON-EXIT modal/dialog (e.g. photo lightbox, dropdown, alert) and dismiss it
+      const openNonExitModal = document.querySelector(
+        'dialog[open]:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(#exitModal):not(#exitDialog):not(.exit-modal):not(.exit-dialog):not(.confirm-exit), ' +
+        '.modal.show:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(#exitModal):not(#exitDialog):not(.exit-modal):not(.exit-dialog):not(.confirm-exit), ' +
+        '[role="dialog"]:not([aria-hidden="true"]):not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(#exitModal):not(#exitDialog):not(.exit-modal):not(.exit-dialog):not(.confirm-exit), ' +
+        '.is-open:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(#exitModal):not(#exitDialog):not(.exit-modal):not(.exit-dialog):not(.confirm-exit), ' +
+        '.active-modal:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(#exitModal):not(#exitDialog):not(.exit-modal):not(.exit-dialog):not(.confirm-exit)'
+      );
+      if (openNonExitModal) {
+        console.log('[NativeBridge] Open non-exit modal detected. Dismissing modal.');
+        const closeBtn = openNonExitModal.querySelector && openNonExitModal.querySelector('.close, [data-dismiss="modal"], [data-close], button.cancel, .cancel-btn');
+        if (closeBtn) {
+          closeBtn.click();
+        } else if (typeof openNonExitModal.close === 'function') {
+          openNonExitModal.close();
+        } else {
+          openNonExitModal.classList.add('hidden');
+          openNonExitModal.classList.remove('show', 'is-open', 'active-modal');
+        }
+        diagState.back.htmlResponse = 'MODAL_CLOSED';
+        diagState.back.nativeDecision = 'stay_open';
+        return 'MODAL_CLOSED';
+      }
+
+      // No non-exit modal is open -> return 'NOT_HANDLED' so Android Java displays native Material 3 exit dialog
+      diagState.back.htmlResponse = 'NOT_HANDLED';
+      diagState.back.dialogState = 'closed';
+      diagState.back.nativeDecision = bridgeConfig.useNativeExitDialog ? 'native_dialog' : 'finishAffinity';
+      return 'NOT_HANDLED';
+    }
+
+    // 2. If preserveHtmlExitDialog is true:
+    // Check for genuine open NON-EXIT modal/dialog (e.g. photo lightbox, dropdown, alert) and dismiss it
+    const openNonExitModal = document.querySelector(
+      'dialog[open]:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog), ' +
+      '.modal.show:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog), ' +
+      '[role="dialog"]:not([aria-hidden="true"]):not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog), ' +
+      '.is-open:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog), ' +
+      '.active-modal:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog)'
+    );
+    if (openNonExitModal) {
+      console.log('[NativeBridge] Open non-exit modal detected. Dismissing modal.');
+      const closeBtn = openNonExitModal.querySelector && openNonExitModal.querySelector('.close, [data-dismiss="modal"], [data-close], button.cancel, .cancel-btn');
+      if (closeBtn) {
+        closeBtn.click();
+      } else if (typeof openNonExitModal.close === 'function') {
+        openNonExitModal.close();
+      } else {
+        openNonExitModal.classList.add('hidden');
+        openNonExitModal.classList.remove('show', 'is-open', 'active-modal');
+      }
+      diagState.back.htmlResponse = 'MODAL_CLOSED';
+      diagState.back.nativeDecision = 'stay_open';
+      return 'MODAL_CLOSED';
+    }
+
+    // If web application implements its own hardware back button handler
     if (typeof window.handleHardwareBackButton === 'function') {
       try {
         window.handleHardwareBackButton();
@@ -222,7 +355,7 @@ class NativeBridgeScript {
       }
     }
 
-    // 2. Dispatch cancelable 'appexitrequest' & 'backbutton' events
+    // Dispatch cancelable 'appexitrequest' & 'backbutton' events
     diagState.back.lastEvent = 'appexitrequest';
     const exitEvt = new CustomEvent('appexitrequest', { cancelable: true, bubbles: true });
     document.dispatchEvent(exitEvt);
@@ -230,7 +363,7 @@ class NativeBridgeScript {
     const backEvt = new CustomEvent('backbutton', { cancelable: true, bubbles: true });
     document.dispatchEvent(backEvt);
 
-    // 3. Check if custom HTML exit confirmation dialog is now visible in DOM
+    // Check if custom HTML exit confirmation dialog is now visible in DOM
     const customExitDialog = document.querySelector(
       '#app-exit-modal:not(.hidden), #exit-dialog:not(.hidden), #leave-confirm-modal:not(.hidden), ' +
       '#exit-modal:not(.hidden), #confirm-exit:not(.hidden), #quit-dialog:not(.hidden), [data-exit-dialog]:not(.hidden), ' +
@@ -273,30 +406,6 @@ class NativeBridgeScript {
         window.AndroidBridge.onHtmlExitHandshakeStarted();
       }
       return 'HANDSHAKE_STARTED';
-    }
-
-    // 4. Check for open modal/dialog that is NOT an exit dialog and close it
-    const openModal = document.querySelector(
-      'dialog[open]:not(#app-exit-modal):not(#exit-dialog):not(#leave-confirm-modal):not(.exit-modal), ' +
-      '.modal.show:not(#app-exit-modal):not(#exit-dialog):not(#leave-confirm-modal):not(.exit-modal), ' +
-      '[role="dialog"]:not([aria-hidden="true"]):not(#app-exit-modal):not(#exit-dialog):not(#leave-confirm-modal):not(.exit-modal), ' +
-      '.is-open:not(#app-exit-modal):not(#exit-dialog):not(#leave-confirm-modal):not(.exit-modal), ' +
-      '.active-modal:not(#app-exit-modal):not(#exit-dialog):not(#leave-confirm-modal):not(.exit-modal)'
-    );
-    if (openModal) {
-      console.log('[NativeBridge] Open non-exit modal detected. Dismissing modal.');
-      const closeBtn = openModal.querySelector('.close, [data-dismiss="modal"], [data-close], button.cancel, .cancel-btn');
-      if (closeBtn) {
-        closeBtn.click();
-      } else if (typeof openModal.close === 'function') {
-        openModal.close();
-      } else {
-        openModal.classList.add('hidden');
-        openModal.classList.remove('show', 'is-open', 'active-modal');
-      }
-      diagState.back.htmlResponse = 'MODAL_CLOSED';
-      diagState.back.nativeDecision = 'stay_open';
-      return 'MODAL_CLOSED';
     }
 
     diagState.back.htmlResponse = 'NOT_HANDLED';
@@ -1028,5 +1137,4 @@ class NativeBridgeScript {
   console.log('[NativeBridge] Native Feature Bridge ready.');
 })();
 ''';
-  }
 }

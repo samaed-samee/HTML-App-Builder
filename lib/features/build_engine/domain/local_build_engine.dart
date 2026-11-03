@@ -133,6 +133,7 @@ class LocalBuildEngine {
         final transformSummary = await NativeCodeTransformer.transformDirectory(
           targetWwwDir: genResult.wwwDir,
           plan: conversionPlan,
+          configuration: configuration,
         );
         log(
           'Native Conversion',

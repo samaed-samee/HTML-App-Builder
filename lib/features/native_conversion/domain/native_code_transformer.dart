@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:path/path.dart' as p;
+import '../../../models/project_configuration.dart';
 import 'native_bridge_script.dart';
 import 'native_conversion_plan.dart';
 
@@ -25,6 +26,7 @@ class NativeCodeTransformer {
   static Future<TransformationResult> transformDirectory({
     required Directory targetWwwDir,
     required NativeConversionPlan plan,
+    ProjectConfiguration? configuration,
   }) async {
     if (!await targetWwwDir.exists()) {
       return const TransformationResult(
@@ -41,7 +43,7 @@ class NativeCodeTransformer {
 
     // 1. Write the bundled native_feature_bridge.js into target directory
     final bridgeFile = File(p.join(targetWwwDir.path, NativeBridgeScript.bridgeFileName));
-    await bridgeFile.writeAsString(NativeBridgeScript.generate(), flush: true);
+    await bridgeFile.writeAsString(NativeBridgeScript.generate(configuration: configuration), flush: true);
     filesModified++;
 
     // 2. Inject <script src="native_feature_bridge.js"></script> into all HTML files
