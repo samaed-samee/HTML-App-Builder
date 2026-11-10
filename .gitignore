@@ -58,6 +58,7 @@ key.properties
 
 # CRITICAL EXCEPTION: Keep the bundled Capacitor Android runtime template!
 !assets/runtime/capacitor_base_runtime.apk
+!assets/runtime/website_runtime.apk
 
 # ------------------------------------------------------------------------------
 # 4. Platform Ephemeral & Symlink Directories
@@ -129,3 +130,6 @@ Thumbs.db
 # Symbolication & Obfuscation
 app.*.symbols
 app.*.map.json
+
+runtime_src/**/local.properties
+runtime_src/**/build/

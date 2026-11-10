@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Website runtime template used by the Local Web APK Builder for "Website URL" projects.
+// IMPORTANT: namespace/applicationId, the activity class name, the literal label
+// "Local Web App" and versionName "1.0.0" are rewritten on-device by AxmlModifier.
+// Do not change them without updating axml_modifier.dart.
+android {
+    namespace 'com.localbuilder.webapp'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.localbuilder.webapp'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            // Signature is stripped and replaced on-device; debug key just makes the APK installable for testing.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    dependenciesInfo {
+        includeInApk false
+        includeInBundle false
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+

@@ -239,8 +239,8 @@ class LocalBuildEngine {
 
         final unsignedOutputFile = File(p.join(buildsDir.path, 'unsigned_$outputFileName'));
 
-        // Load base runtime template
-        final baseBytes = await _loadBaseRuntimeApk();
+        // Load base runtime template (dedicated native WebView runtime for Website URL projects)
+        final baseBytes = await _loadBaseRuntimeApk(isWebsiteProject: isWebsiteProject);
         final baseArchive = ZipDecoder().decodeBytes(baseBytes);
         final outputArchive = Archive();
 
@@ -614,18 +614,24 @@ class LocalBuildEngine {
     }
   }
 
-  /// Loads the compiled Capacitor base runtime template APK.
-  Future<Uint8List> _loadBaseRuntimeApk() async {
-    final diskFile = File('assets/runtime/capacitor_base_runtime.apk');
+  /// Loads the compiled runtime template APK (website runtime for URL projects, Capacitor runtime for HTML/ZIP).
+  Future<Uint8List> _loadBaseRuntimeApk({bool isWebsiteProject = false}) async {
+    final assetPath = isWebsiteProject
+        ? 'assets/runtime/website_runtime.apk'
+        : 'assets/runtime/capacitor_base_runtime.apk';
+    final diskFile = File(assetPath);
     if (await diskFile.exists()) {
       return await diskFile.readAsBytes();
     }
     try {
-      final byteData = await rootBundle.load('assets/runtime/capacitor_base_runtime.apk');
+      final byteData = await rootBundle.load(assetPath);
       return byteData.buffer.asUint8List();
     } catch (e) {
+      if (isWebsiteProject) {
+        return _loadBaseRuntimeApk(isWebsiteProject: false);
+      }
       throw StateError(
-        'Base runtime APK template (assets/runtime/capacitor_base_runtime.apk) not found: $e',
+        'Base runtime APK template ($assetPath) not found: $e',
       );
     }
   }

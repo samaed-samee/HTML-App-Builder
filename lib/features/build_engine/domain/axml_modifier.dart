@@ -389,16 +389,45 @@ class AxmlModifier {
         } else if (tagName == 'activity') {
           final mData = ByteData.sublistView(cBytes);
           final oldAttrCount = mData.getUint16(28, Endian.little);
+          final actAttrStart = mData.getUint16(24, Endian.little);
+          final actAttrSize = mData.getUint16(26, Endian.little);
 
           final androidNsIdx = newStrings.indexOf('http://schemas.android.com/apk/res/android');
           final configChangesNameIdx = newStrings.indexOf('configChanges');
           final screenOrientationNameIdx = newStrings.indexOf('screenOrientation');
 
+          int orientVal = -1; // unspecified
+          if (orientation == 'landscape') {
+            orientVal = 0; // SCREEN_ORIENTATION_LANDSCAPE
+          } else if (orientation == 'portrait') {
+            orientVal = 1; // SCREEN_ORIENTATION_PORTRAIT
+          } else if (orientation == 'auto' || orientation == 'sensor') {
+            orientVal = 4; // SCREEN_ORIENTATION_SENSOR
+          }
+
+          // If the template already declares these attributes (e.g. the website runtime),
+          // update them in place. Appending duplicates would be ambiguous, and attribute
+          // names outside the compiled resource map are ignored by Android.
+          bool hasConfigChanges = false;
+          bool hasScreenOrientation = false;
+          for (int a = 0; a < oldAttrCount; a++) {
+            final aOffset = 16 + actAttrStart + (a * actAttrSize);
+            final aNameIdx = mData.getInt32(aOffset + 4, Endian.little);
+            final aName = (aNameIdx >= 0 && aNameIdx < oldStrings.length) ? oldStrings[aNameIdx] : '';
+            if (aName == 'configChanges') {
+              hasConfigChanges = true;
+            } else if (aName == 'screenOrientation') {
+              hasScreenOrientation = true;
+              mData.setInt32(aOffset + 8, -1, Endian.little);
+              mData.setInt32(aOffset + 16, orientVal, Endian.little);
+            }
+          }
+
           final newAttrBytes = BytesBuilder();
           int addedAttrs = 0;
 
           // 1. configChanges: prevent activity reload and HTML reset on rotation
-          if (configChangesNameIdx != -1 && androidNsIdx != -1) {
+          if (!hasConfigChanges && configChangesNameIdx != -1 && androidNsIdx != -1) {
             final attrData = ByteData(20);
             attrData.setInt32(0, androidNsIdx, Endian.little);
             attrData.setInt32(4, configChangesNameIdx, Endian.little);
@@ -412,16 +441,7 @@ class AxmlModifier {
           }
 
           // 2. screenOrientation: landscape, portrait, or sensor/auto
-          if (screenOrientationNameIdx != -1 && androidNsIdx != -1) {
-            int orientVal = -1; // unspecified
-            if (orientation == 'landscape') {
-              orientVal = 0; // SCREEN_ORIENTATION_LANDSCAPE
-            } else if (orientation == 'portrait') {
-              orientVal = 1; // SCREEN_ORIENTATION_PORTRAIT
-            } else if (orientation == 'auto' || orientation == 'sensor') {
-              orientVal = 4; // SCREEN_ORIENTATION_SENSOR
-            }
-
+          if (!hasScreenOrientation && screenOrientationNameIdx != -1 && androidNsIdx != -1) {
             final attrData = ByteData(20);
             attrData.setInt32(0, androidNsIdx, Endian.little);
             attrData.setInt32(4, screenOrientationNameIdx, Endian.little);

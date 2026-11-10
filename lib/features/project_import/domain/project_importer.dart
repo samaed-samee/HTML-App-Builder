@@ -490,7 +490,7 @@ class ProjectImporter {
       versionCode: 1,
       webUrl: webUrl,
       orientation: webUrl != null && webUrl.isNotEmpty ? 'auto' : 'unspecified',
-      requestPermissionsAtStartup: webUrl != null && webUrl.isNotEmpty,
+      requestPermissionsAtStartup: false,
       approvedPermissions: webUrl != null && webUrl.isNotEmpty
           ? const [
               'android.permission.INTERNET',

@@ -39,6 +39,11 @@ class ProjectConfiguration {
   // Website URL (if imported from web link)
   final String? webUrl;
 
+  // Website runtime features (used only by Website URL projects)
+  final bool pullToRefresh; // default true
+  final bool showLoadingBar; // default true
+  final bool offlineCache; // default true
+
   const ProjectConfiguration({
     required this.id,
     required this.projectId,
@@ -74,6 +79,9 @@ class ProjectConfiguration {
       'android.permission.ACCESS_NETWORK_STATE',
     ],
     this.webUrl,
+    this.pullToRefresh = true,
+    this.showLoadingBar = true,
+    this.offlineCache = true,
   });
 
   ProjectConfiguration copyWith({
@@ -103,6 +111,9 @@ class ProjectConfiguration {
     bool? allowManualPermissionRetry,
     List<String>? approvedPermissions,
     String? webUrl,
+    bool? pullToRefresh,
+    bool? showLoadingBar,
+    bool? offlineCache,
   }) {
     return ProjectConfiguration(
       id: id ?? this.id,
@@ -131,6 +142,9 @@ class ProjectConfiguration {
       allowManualPermissionRetry: allowManualPermissionRetry ?? this.allowManualPermissionRetry,
       approvedPermissions: approvedPermissions ?? this.approvedPermissions,
       webUrl: webUrl ?? this.webUrl,
+      pullToRefresh: pullToRefresh ?? this.pullToRefresh,
+      showLoadingBar: showLoadingBar ?? this.showLoadingBar,
+      offlineCache: offlineCache ?? this.offlineCache,
     );
   }
 
@@ -154,6 +168,9 @@ class ProjectConfiguration {
     if (webUrl != null && webUrl!.isNotEmpty) {
       mergedWebview['webUrl'] = webUrl;
     }
+    mergedWebview['pullToRefresh'] = pullToRefresh;
+    mergedWebview['showLoadingBar'] = showLoadingBar;
+    mergedWebview['offlineCache'] = offlineCache;
 
     return {
       'id': id,
@@ -187,6 +204,10 @@ class ProjectConfiguration {
       'requestPermissionsOnFeature': requestPermissionsOnFeature,
       'showPermissionRationale': showPermissionRationale,
       'allowManualPermissionRetry': allowManualPermissionRetry,
+      'pullToRefresh': pullToRefresh,
+      'showLoadingBar': showLoadingBar,
+      'offlineCache': offlineCache,
+      'approvedPermissions': approvedPermissions,
     };
   }
 
@@ -216,6 +237,9 @@ class ProjectConfiguration {
     final allowManualPermissionRetry = settings['allowManualPermissionRetry'] as bool? ?? true;
 
     final webUrl = settings['webUrl'] as String?;
+    final pullToRefresh = settings['pullToRefresh'] as bool? ?? true;
+    final showLoadingBar = settings['showLoadingBar'] as bool? ?? true;
+    final offlineCache = settings['offlineCache'] as bool? ?? true;
 
     List<String> approvedPerms = const [
       'android.permission.INTERNET',
@@ -262,6 +286,9 @@ class ProjectConfiguration {
       allowManualPermissionRetry: allowManualPermissionRetry,
       approvedPermissions: approvedPerms,
       webUrl: webUrl,
+      pullToRefresh: pullToRefresh,
+      showLoadingBar: showLoadingBar,
+      offlineCache: offlineCache,
     );
   }
 }

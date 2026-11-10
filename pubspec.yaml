@@ -38,4 +38,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/runtime/capacitor_base_runtime.apk
+    - assets/runtime/website_runtime.apk
     - assets/icons/
