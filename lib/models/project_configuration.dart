@@ -36,6 +36,9 @@ class ProjectConfiguration {
   // Approved Android Permissions
   final List<String> approvedPermissions;
 
+  // Website URL (if imported from web link)
+  final String? webUrl;
+
   const ProjectConfiguration({
     required this.id,
     required this.projectId,
@@ -70,6 +73,7 @@ class ProjectConfiguration {
       'android.permission.INTERNET',
       'android.permission.ACCESS_NETWORK_STATE',
     ],
+    this.webUrl,
   });
 
   ProjectConfiguration copyWith({
@@ -98,6 +102,7 @@ class ProjectConfiguration {
     bool? showPermissionRationale,
     bool? allowManualPermissionRetry,
     List<String>? approvedPermissions,
+    String? webUrl,
   }) {
     return ProjectConfiguration(
       id: id ?? this.id,
@@ -125,6 +130,7 @@ class ProjectConfiguration {
       showPermissionRationale: showPermissionRationale ?? this.showPermissionRationale,
       allowManualPermissionRetry: allowManualPermissionRetry ?? this.allowManualPermissionRetry,
       approvedPermissions: approvedPermissions ?? this.approvedPermissions,
+      webUrl: webUrl ?? this.webUrl,
     );
   }
 
@@ -145,6 +151,9 @@ class ProjectConfiguration {
     mergedWebview['showPermissionRationale'] = showPermissionRationale;
     mergedWebview['allowManualPermissionRetry'] = allowManualPermissionRetry;
     mergedWebview['approvedPermissions'] = approvedPermissions;
+    if (webUrl != null && webUrl!.isNotEmpty) {
+      mergedWebview['webUrl'] = webUrl;
+    }
 
     return {
       'id': id,
@@ -164,6 +173,7 @@ class ProjectConfiguration {
     return {
       'orientation': orientation,
       'displayMode': displayMode,
+      'webUrl': webUrl,
       'showStatusBar': showStatusBar,
       'statusBarColor': statusBarColor,
       'statusBarIconColor': statusBarIconColor,
@@ -204,6 +214,8 @@ class ProjectConfiguration {
     final requestPermissionsOnFeature = settings['requestPermissionsOnFeature'] as bool? ?? true;
     final showPermissionRationale = settings['showPermissionRationale'] as bool? ?? true;
     final allowManualPermissionRetry = settings['allowManualPermissionRetry'] as bool? ?? true;
+
+    final webUrl = settings['webUrl'] as String?;
 
     List<String> approvedPerms = const [
       'android.permission.INTERNET',
@@ -249,6 +261,7 @@ class ProjectConfiguration {
       showPermissionRationale: showPermissionRationale,
       allowManualPermissionRetry: allowManualPermissionRetry,
       approvedPermissions: approvedPerms,
+      webUrl: webUrl,
     );
   }
 }

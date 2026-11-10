@@ -159,6 +159,7 @@ class AxmlModifier {
     required List<String> approvedPermissions,
     String orientation = 'unspecified',
     bool isDebug = false,
+    bool usesCleartextTraffic = false,
   }) {
     final byteData = ByteData.sublistView(sourceBytes);
     final headerSize = byteData.getUint16(2, Endian.little);
@@ -334,11 +335,13 @@ class AxmlModifier {
           }
         } else if (tagName == 'application') {
           // Adjust debuggable attribute: false (0x0) for signed/release, true (0xffffffff) for debug
+          // Also set usesCleartextTraffic when needed (URL-based web apps with http:// sites)
           final appData = ByteData.sublistView(cBytes);
           final attrStart = appData.getUint16(24, Endian.little);
           final attrSize = appData.getUint16(26, Endian.little);
           final attrCount = appData.getUint16(28, Endian.little);
 
+          bool cleartextAttrFound = false;
           for (int a = 0; a < attrCount; a++) {
             final aOffset = 16 + attrStart + (a * attrSize);
             final aNameIdx = appData.getInt32(aOffset + 4, Endian.little);
@@ -346,6 +349,39 @@ class AxmlModifier {
             if (aName == 'debuggable') {
               // 0x12 is TYPE_INT_BOOLEAN: 0x00000000 = false, 0xffffffff = true
               appData.setUint32(aOffset + 16, isDebug ? 0xffffffff : 0x00000000, Endian.little);
+            } else if (aName == 'usesCleartextTraffic') {
+              cleartextAttrFound = true;
+              appData.setUint32(aOffset + 16, usesCleartextTraffic ? 0xffffffff : 0x00000000, Endian.little);
+            }
+          }
+
+          // If usesCleartextTraffic attr doesn't exist in template but we need it, inject it
+          if (usesCleartextTraffic && !cleartextAttrFound) {
+            final androidNsIdx = newStrings.indexOf('http://schemas.android.com/apk/res/android');
+            if (!newStrings.contains('usesCleartextTraffic')) {
+              newStrings.add('usesCleartextTraffic');
+            }
+            final cleartextNameIdx = newStrings.indexOf('usesCleartextTraffic');
+            if (androidNsIdx != -1 && cleartextNameIdx != -1) {
+              final newAttr = ByteData(20);
+              newAttr.setInt32(0, androidNsIdx, Endian.little);
+              newAttr.setInt32(4, cleartextNameIdx, Endian.little);
+              newAttr.setInt32(8, -1, Endian.little);
+              newAttr.setUint16(12, 0x0008, Endian.little);
+              newAttr.setUint8(14, 0x00);
+              newAttr.setUint8(15, 0x12); // TYPE_INT_BOOLEAN
+              newAttr.setUint32(16, 0xffffffff, Endian.little); // true
+              final newChunkSize = cBytes.length + 20;
+              final newChunk = BytesBuilder();
+              newChunk.add(cBytes);
+              newChunk.add(newAttr.buffer.asUint8List());
+              final newChunkBytes = newChunk.toBytes();
+              final newView = ByteData.sublistView(newChunkBytes);
+              newView.setUint32(4, newChunkSize, Endian.little);
+              newView.setUint16(28, attrCount + 1, Endian.little);
+              keepCurrentTag = true;
+              chunks.add(newChunkBytes);
+              continue;
             }
           }
           keepCurrentTag = true;

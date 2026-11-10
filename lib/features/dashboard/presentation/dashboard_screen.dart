@@ -25,10 +25,10 @@ class DashboardScreen extends ConsumerWidget {
     required this.onNavigateToSettings,
   });
 
-  void _showImportDialog(BuildContext context) {
+  void _showImportDialog(BuildContext context, {int initialTab = 0}) {
     showDialog(
       context: context,
-      builder: (context) => const ImportProjectDialog(),
+      builder: (context) => ImportProjectDialog(initialTab: initialTab),
     );
   }
 
@@ -348,6 +348,11 @@ class DashboardScreen extends ConsumerWidget {
                 onPressed: () => _showImportDialog(context),
                 icon: const Icon(Icons.file_upload_outlined),
                 label: const Text('Import Project'),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: () => _showImportDialog(context, initialTab: 2),
+                icon: const Icon(Icons.language_rounded),
+                label: const Text('Website to APK'),
               ),
               OutlinedButton.icon(
                 onPressed: () => _createQuickStarterProject(context, ref),

@@ -20,10 +20,10 @@ class ProjectsScreen extends ConsumerStatefulWidget {
 class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   String _searchQuery = '';
 
-  void _showImportDialog() {
+  void _showImportDialog({int initialTab = 0}) {
     showDialog(
       context: context,
-      builder: (context) => const ImportProjectDialog(),
+      builder: (context) => ImportProjectDialog(initialTab: initialTab),
     );
   }
 
@@ -212,6 +212,11 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
         title: const Text('Project Studio'),
         actions: [
           IconButton(
+            tooltip: 'Website to APK',
+            icon: const Icon(Icons.language_rounded),
+            onPressed: () => _showImportDialog(initialTab: 2),
+          ),
+          IconButton(
             tooltip: 'Import Project',
             icon: const Icon(Icons.file_upload_outlined),
             onPressed: _showImportDialog,
@@ -263,10 +268,22 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 18),
-                          ElevatedButton.icon(
-                            onPressed: _showImportDialog,
-                            icon: const Icon(Icons.add),
-                            label: const Text('Import Project'),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _showImportDialog,
+                                icon: const Icon(Icons.add),
+                                label: const Text('Import Project'),
+                              ),
+                              FilledButton.tonalIcon(
+                                onPressed: () => _showImportDialog(initialTab: 2),
+                                icon: const Icon(Icons.language_rounded),
+                                label: const Text('Website to APK'),
+                              ),
+                            ],
                           ),
                         ],
                       ),

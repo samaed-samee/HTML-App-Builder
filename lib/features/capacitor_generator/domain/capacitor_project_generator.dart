@@ -136,6 +136,8 @@ class CapacitorProjectGenerator {
 
     // 3. Generate capacitor.config.ts & capacitor.config.json
     final capConfigTsFile = File(p.join(capDir.path, 'capacitor.config.ts'));
+    final hasRemoteUrl = configuration.webUrl != null && configuration.webUrl!.isNotEmpty;
+    final remoteUrlLine = hasRemoteUrl ? "\n    url: '${configuration.webUrl!}',\n    cleartext: true," : '';
     final capConfigTs = '''import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
@@ -143,7 +145,7 @@ const config: CapacitorConfig = {
   appName: '${configuration.appName}',
   webDir: 'www',
   server: {
-    androidScheme: 'https'
+    androidScheme: 'https'$remoteUrlLine
   }
 };
 
@@ -152,12 +154,17 @@ export default config;
     await capConfigTsFile.writeAsString(capConfigTs);
 
     final capConfigJsonFile = File(p.join(capDir.path, 'capacitor.config.json'));
+    final serverConfig = <String, dynamic>{'androidScheme': 'https'};
+    if (hasRemoteUrl) {
+      serverConfig['url'] = configuration.webUrl;
+      serverConfig['cleartext'] = true;
+    }
     await capConfigJsonFile.writeAsString(
       const JsonEncoder.withIndent('  ').convert({
         'appId': configuration.packageId,
         'appName': configuration.appName,
         'webDir': 'www',
-        'server': {'androidScheme': 'https'},
+        'server': serverConfig,
       }),
     );
 

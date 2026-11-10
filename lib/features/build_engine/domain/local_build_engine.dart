@@ -32,6 +32,10 @@ enum BuildType {
   releaseAab,
 }
 
+class _SkipConversion implements Exception {
+  const _SkipConversion();
+}
+
 /// The Local Build Engine. Operates directly on the Android device without cloud compilation.
 class LocalBuildEngine {
   final FileStorageService _fileStorageService;
@@ -125,7 +129,12 @@ class LocalBuildEngine {
         stage: 'Native Conversion',
         message: 'Applying native Android feature conversion bridge to web assets...',
       );
+      final isWebsiteProject = configuration.webUrl != null && configuration.webUrl!.isNotEmpty;
       try {
+        if (isWebsiteProject) {
+          log('Native Conversion', 'Website URL project: skipping HTML/JS conversion (remote site is loaded as-is).');
+          throw const _SkipConversion();
+        }
         final conversionRepo = NativeConversionRepository(storageService: _fileStorageService);
         var conversionPlan = await conversionRepo.getConversionPlan(project.id);
         if (conversionPlan == null) {
@@ -149,6 +158,8 @@ class LocalBuildEngine {
           'Native Conversion',
           'Applied native conversion: ${transformSummary.findingsConverted} features converted across ${transformSummary.filesModified} files (bridge injected: ${transformSummary.bridgeScriptInjected}).',
         );
+      } on _SkipConversion {
+        // intentionally skipped
       } catch (e) {
         log('WARN', 'Native feature conversion encountered a non-fatal error: $e');
       }
@@ -366,6 +377,22 @@ class LocalBuildEngine {
                 mergedPermissions.add('android.permission.VIBRATE');
               }
 
+              // Website URL projects always need INTERNET + NETWORK_STATE
+              if (configuration.webUrl != null && configuration.webUrl!.isNotEmpty) {
+                mergedPermissions.add('android.permission.INTERNET');
+                mergedPermissions.add('android.permission.ACCESS_NETWORK_STATE');
+                mergedPermissions.addAll(const [
+                  'android.permission.RECORD_AUDIO',
+                  'android.permission.MODIFY_AUDIO_SETTINGS',
+                  'android.permission.CAMERA',
+                  'android.permission.ACCESS_FINE_LOCATION',
+                  'android.permission.ACCESS_COARSE_LOCATION',
+                  'android.permission.POST_NOTIFICATIONS',
+                  'android.permission.WAKE_LOCK',
+                  'android.permission.VIBRATE',
+                ]);
+              }
+
               effectivePermissionsList = mergedPermissions.toList();
 
               final modifiedManifest = AxmlModifier.modifyManifest(
@@ -377,6 +404,7 @@ class LocalBuildEngine {
                 approvedPermissions: effectivePermissionsList,
                 orientation: configuration.orientation,
                 isDebug: buildType == BuildType.debugApk,
+                usesCleartextTraffic: configuration.webUrl != null && configuration.webUrl!.isNotEmpty,
               );
               outputArchive.addFile(ArchiveFile(
                 isAab ? 'base/$normalizedName' : normalizedName,
