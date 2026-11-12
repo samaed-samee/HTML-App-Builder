@@ -134,13 +134,13 @@ class _KeystoreManagementDialogState extends ConsumerState<KeystoreManagementDia
 
   Future<void> _pickAndImportKeystore() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final file = await FilePicker.pickFile(
         type: FileType.any,
       );
 
-      if (result != null && result.files.single.path != null) {
+      if (file != null && file.path != null) {
         setState(() {
-          _importedFile = File(result.files.single.path!);
+          _importedFile = File(file.path!);
           _errorMessage = null;
         });
       }

@@ -173,13 +173,13 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
 
   Future<void> _pickCustomIcon() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final file = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
       );
 
-      if (result != null && result.files.single.path != null) {
-        final pickedFile = File(result.files.single.path!);
+      if (file != null && file.path != null) {
+        final pickedFile = File(file.path!);
         if (await pickedFile.exists()) {
           final storage = FileStorageService();
           final projDir = await storage.getProjectDirectory(widget.project.id);

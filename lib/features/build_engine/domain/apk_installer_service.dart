@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
-import 'package:path/path.dart' as p;
 
 /// Result returned after attempting to install an APK on Android.
 class ApkInstallResult {
@@ -156,16 +155,17 @@ class ApkInstallerService {
 
     // Cross-platform fallback using FilePicker
     try {
-      final ext = p.extension(fileName).replaceFirst('.', '');
-      final targetPath = await FilePicker.platform.saveFile(
+      final data = await source.readAsBytes();
+      final targetUri = await FilePicker.saveFile(
         dialogTitle: 'Save APK to Downloads',
         fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: [ext.isNotEmpty ? ext : 'apk', 'aab'],
+        bytes: data,
       );
-      if (targetPath != null) {
-        await source.copy(targetPath);
-        return targetPath;
+      if (targetUri != null) {
+        if (targetUri.scheme == 'file' || targetUri.scheme.isEmpty) {
+          return targetUri.toFilePath(windows: Platform.isWindows);
+        }
+        return targetUri.toString();
       }
     } catch (_) {}
 

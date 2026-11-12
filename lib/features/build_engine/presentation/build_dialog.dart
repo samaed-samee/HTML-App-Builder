@@ -344,9 +344,11 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
 
   void _shareArtifact() {
     if (_finalOutputPath != null && File(_finalOutputPath!).existsSync()) {
-      Share.shareXFiles(
-        [XFile(_finalOutputPath!)],
-        text: 'Exported APK from HTML App Builder',
+      SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(_finalOutputPath!)],
+          text: 'Exported APK from HTML App Builder',
+        ),
       );
     }
   }

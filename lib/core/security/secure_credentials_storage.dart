@@ -13,9 +13,7 @@ class SecureCredentialsStorage {
   SecureCredentialsStorage({FlutterSecureStorage? storage})
       : _storage = storage ??
             const FlutterSecureStorage(
-              aOptions: AndroidOptions(
-                encryptedSharedPreferences: true,
-              ),
+              aOptions: AndroidOptions(),
             );
 
   /// Retrieves the optional G4F Gemini API / Cake token.

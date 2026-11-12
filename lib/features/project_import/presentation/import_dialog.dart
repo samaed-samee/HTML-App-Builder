@@ -87,16 +87,16 @@ class _ImportProjectDialogState extends ConsumerState<ImportProjectDialog> {
 
   Future<void> _pickZipFile() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final file = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['zip'],
       );
 
-      if (result != null && result.files.single.path != null) {
+      if (file != null && file.path != null) {
         setState(() {
-          _selectedZipFile = File(result.files.single.path!);
+          _selectedZipFile = File(file.path!);
           if (_nameController.text.isEmpty) {
-            _nameController.text = result.files.single.name.replaceAll('.zip', '');
+            _nameController.text = file.name.replaceAll('.zip', '');
           }
           _errorMessage = null;
         });
@@ -108,16 +108,15 @@ class _ImportProjectDialogState extends ConsumerState<ImportProjectDialog> {
 
   Future<void> _pickIndividualFiles() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        allowMultiple: true,
+      final files = await FilePicker.pickFiles(
         type: FileType.any,
       );
 
-      if (result != null && result.paths.isNotEmpty) {
+      if (files.isNotEmpty) {
         setState(() {
-          _selectedFiles = result.paths
-              .where((path) => path != null)
-              .map((path) => File(path!))
+          _selectedFiles = files
+              .where((file) => file.path != null)
+              .map((file) => File(file.path!))
               .toList();
           if (_nameController.text.isEmpty && _selectedFiles.isNotEmpty) {
             _nameController.text = 'MyWebApp';

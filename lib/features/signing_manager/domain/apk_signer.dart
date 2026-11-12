@@ -154,9 +154,7 @@ class ApkSigner {
 
     // Encode to disk
     final signedBytes = ZipEncoder().encode(signedArchive);
-    if (signedBytes != null) {
-      await signedApkOutput.writeAsBytes(signedBytes, flush: true);
-    }
+    await signedApkOutput.writeAsBytes(signedBytes, flush: true);
 
     return signedApkOutput;
   }

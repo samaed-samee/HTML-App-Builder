@@ -418,15 +418,18 @@ class LocalBuildEngine {
             }
           }
 
-          final archiveFile = ArchiveFile(
-            isAab ? 'base/$normalizedName' : normalizedName,
-            entryBytes.length,
-            entryBytes,
-          );
           // Android 11+ (API 30+) and Android 15 mandate uncompressed resources.arsc
-          if (normalizedName == 'resources.arsc' || normalizedName.endsWith('.arsc')) {
-            archiveFile.compress = false;
-          }
+          final archiveFile = (normalizedName == 'resources.arsc' || normalizedName.endsWith('.arsc'))
+              ? ArchiveFile.noCompress(
+                  isAab ? 'base/$normalizedName' : normalizedName,
+                  entryBytes.length,
+                  entryBytes,
+                )
+              : ArchiveFile(
+                  isAab ? 'base/$normalizedName' : normalizedName,
+                  entryBytes.length,
+                  entryBytes,
+                );
           outputArchive.addFile(archiveFile);
         }
 
@@ -505,9 +508,7 @@ class LocalBuildEngine {
 
         // Encode unsigned archive
         final archiveBytes = ZipEncoder().encode(outputArchive);
-        if (archiveBytes != null) {
-          await unsignedOutputFile.writeAsBytes(archiveBytes, flush: true);
-        }
+        await unsignedOutputFile.writeAsBytes(archiveBytes, flush: true);
         log('Packaging', 'Assembled raw archive (${(unsignedOutputFile.lengthSync() / 1024).toStringAsFixed(1)} KB)');
 
         // Step 7: Cryptographic Signing
