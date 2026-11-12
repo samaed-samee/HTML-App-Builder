@@ -251,6 +251,29 @@ public class MainActivity extends BridgeActivity {
     private boolean preserveHtmlExitDialog = ${configuration.preserveHtmlExitDialog};
     private boolean enableHistoryNavigation = ${configuration.enableHistoryNavigation};
 
+    /** VISIBLE when the page is currently showing its own dialog/modal. */
+    private static final String DIALOG_PROBE_JS =
+        "(function(){"
+      + "var sel='dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],[data-exit-dialog],[data-exit-modal],[id*=exit],[id*=quit],[id*=modal],[id*=dialog],[id*=popup],[id*=overlay],[id*=confirm],[class*=exit],[class*=quit],[class*=modal],[class*=dialog],[class*=popup],[class*=overlay],[class*=backdrop],[class*=confirm]';"
+      + "var list;try{list=document.querySelectorAll(sel);}catch(e){return 'HIDDEN';}"
+      + "for(var i=0;i<list.length;i++){var el=list[i];if(!el||el.nodeType!==1)continue;"
+      + "var s=null;try{s=window.getComputedStyle(el);}catch(e){}if(!s)continue;"
+      + "if(s.display==='none'||s.visibility==='hidden'||parseFloat(s.opacity)<0.05)continue;"
+      + "var r=el.getBoundingClientRect();if(r.width<8||r.height<8)continue;"
+      + "var tag=(el.tagName||'').toUpperCase();var role=(el.getAttribute('role')||'').toLowerCase();"
+      + "if(tag==='DIALOG'||role==='dialog'||role==='alertdialog'||(el.getAttribute('aria-modal')||'').toLowerCase()==='true')return 'VISIBLE';"
+      + "var pos=s.position;if(pos==='fixed'||pos==='absolute')return 'VISIBLE';}"
+      + "return 'HIDDEN';})()";
+
+    /** Replays the back-button signals a history/popstate based page listens to. */
+    private static final String BACK_DISPATCH_JS =
+        "(function(){"
+      + "try{window.dispatchEvent(new PopStateEvent('popstate',{state:window.history.state}));}"
+      + "catch(e){try{var ev=document.createEvent('PopStateEvent');ev.initPopStateEvent('popstate',false,false,window.history.state);window.dispatchEvent(ev);}catch(_){}}"
+      + "try{document.dispatchEvent(new CustomEvent('appexitrequest',{cancelable:true,bubbles:true}));}catch(e){}"
+      + "try{document.dispatchEvent(new CustomEvent('backbutton',{cancelable:true,bubbles:true}));}catch(e){}"
+      + "return 'OK';})()";
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -445,13 +468,56 @@ public class MainActivity extends BridgeActivity {
                     getBridge().getWebView().goBack();
                     return;
                 }
-                if (useNativeExitDialog) {
-                    showNativeExitConfirmation();
-                } else {
-                    finishAffinity();
-                }
+                giveWebAppLastBackChance();
             }
         );
+    }
+
+    /**
+     * Gives the page one last chance to present its own exit dialog.
+     *
+     * On a cold start Chromium marks same-document history entries created
+     * without a user gesture as "skippable", so a page whose back handler is a
+     * history sentinel (pushState on load + popstate) has that entry skipped by
+     * the hardware back button. popstate never fires and canGoBack() is false,
+     * so exiting here would close the app without ever asking the user.
+     *
+     * We synthesize the events such pages listen to, then fall back to the
+     * platform exit dialog when nothing appears. An already open page dialog is
+     * simply dismissed by the press.
+     */
+    private void giveWebAppLastBackChance() {
+        com.getcapacitor.Bridge bridge = getBridge();
+        android.webkit.WebView view = bridge == null ? null : bridge.getWebView();
+        if (view == null) {
+            if (useNativeExitDialog) {
+                showNativeExitConfirmation();
+            } else {
+                finishAffinity();
+            }
+            return;
+        }
+
+        view.evaluateJavascript(DIALOG_PROBE_JS, probe -> {
+            boolean dialogOpen = probe != null && probe.contains("VISIBLE");
+            view.evaluateJavascript(BACK_DISPATCH_JS, null);
+            if (dialogOpen) {
+                // The press dismissed the page's own dialog; stay in the app.
+                return;
+            }
+            view.postDelayed(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                view.evaluateJavascript(DIALOG_PROBE_JS, after -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (after != null && after.contains("VISIBLE")) return;
+                    if (preserveHtmlExitDialog || useNativeExitDialog) {
+                        showNativeExitConfirmation();
+                    } else {
+                        finishAffinity();
+                    }
+                });
+            }, 450L);
+        });
     }
 
     private void showNativeExitConfirmation() {
