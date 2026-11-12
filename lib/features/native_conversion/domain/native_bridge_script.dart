@@ -11,8 +11,10 @@ class NativeBridgeScript {
 
   /// Returns the complete client-side JavaScript content.
   static String generate({ProjectConfiguration? configuration}) {
-    final useNativeExitDialog = configuration?.useNativeExitDialog ?? false;
     final preserveHtmlExitDialog = configuration?.preserveHtmlExitDialog ?? true;
+    // Invariant: preserve and material may never both be on. Both off is valid.
+    final useNativeExitDialog =
+        (configuration?.useNativeExitDialog ?? false) && !preserveHtmlExitDialog;
     final enableHistoryNavigation = configuration?.enableHistoryNavigation ?? true;
 
     final configBlock = '''

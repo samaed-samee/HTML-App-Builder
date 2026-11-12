@@ -102,6 +102,10 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
           _navigationBarIconColor = config.navigationBarIconColor;
           _useNativeExitDialog = config.useNativeExitDialog;
           _preserveHtmlExitDialog = config.preserveHtmlExitDialog;
+          // Invariant: preserve and material may never both be on.
+          if (_preserveHtmlExitDialog) {
+            _useNativeExitDialog = false;
+          }
           _enableHistoryNavigation = config.enableHistoryNavigation;
           _requestPermissionsAtStartup = config.requestPermissionsAtStartup;
           _requestPermissionsOnFeature = config.requestPermissionsOnFeature;
@@ -1365,33 +1369,25 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
                     SwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Use Native Exit Confirmation Dialog', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                      subtitle: const Text('Shows Android native exit confirmation on root screen. Disabled by default to avoid duplicate dialogs.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
-                      value: _useNativeExitDialog,
-                      onChanged: (val) {
-                        setState(() {
-                          _useNativeExitDialog = val;
-                          if (val) {
-                            _preserveHtmlExitDialog = false;
-                          }
-                        });
-                      },
+                      title: const Text('Preserve HTML Custom Exit Dialog', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                      subtitle: const Text('Uses the web application\'s own exit dialog when Back is pressed on the root screen. Its Exit button closes the app. Enabled by default.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
+                      value: _preserveHtmlExitDialog,
+                      onChanged: (val) => setState(() {
+                        _preserveHtmlExitDialog = val;
+                        if (val) _useNativeExitDialog = false;
+                      }),
                     ),
                     const Divider(height: 16),
                     SwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Preserve HTML Custom Exit Dialog', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                      subtitle: const Text('Enables the imported web application\'s custom exit dialog when pressing Back on root screen.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
-                      value: _preserveHtmlExitDialog,
-                      onChanged: (val) {
-                        setState(() {
-                          _preserveHtmlExitDialog = val;
-                          if (val) {
-                            _useNativeExitDialog = false;
-                          }
-                        });
-                      },
+                      title: const Text('Use Native Exit Confirmation Dialog', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                      subtitle: const Text('Material confirmation dialog used only when the page has no HTML exit dialog. Optional, off by default; enabling it turns Preserve off. Both can be disabled.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
+                      value: _useNativeExitDialog,
+                      onChanged: (val) => setState(() {
+                        _useNativeExitDialog = val;
+                        if (val) _preserveHtmlExitDialog = false;
+                      }),
                     ),
                     const Divider(height: 16),
                     SwitchListTile(

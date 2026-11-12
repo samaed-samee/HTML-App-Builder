@@ -247,7 +247,7 @@ public class MainActivity extends BridgeActivity {
     private boolean showNavigationBar = ${configuration.showNavigationBar};
     private String navigationBarColor = "${configuration.navigationBarColor}";
     private String navigationBarIconColor = "${configuration.navigationBarIconColor}";
-    private boolean useNativeExitDialog = ${configuration.useNativeExitDialog};
+    private boolean useNativeExitDialog = ${configuration.effectiveUseNativeExitDialog};
     private boolean preserveHtmlExitDialog = ${configuration.preserveHtmlExitDialog};
     private boolean enableHistoryNavigation = ${configuration.enableHistoryNavigation};
 
@@ -290,8 +290,9 @@ public class MainActivity extends BridgeActivity {
             showNavigationBar = json.optBoolean("showNavigationBar", showNavigationBar);
             navigationBarColor = json.optString("navigationBarColor", navigationBarColor);
             navigationBarIconColor = json.optString("navigationBarIconColor", navigationBarIconColor);
-            useNativeExitDialog = json.optBoolean("useNativeExitDialog", useNativeExitDialog);
             preserveHtmlExitDialog = json.optBoolean("preserveHtmlExitDialog", preserveHtmlExitDialog);
+            // Invariant: preserve and material may never both be on. Both off is valid.
+            useNativeExitDialog = json.optBoolean("useNativeExitDialog", useNativeExitDialog) && !preserveHtmlExitDialog;
             enableHistoryNavigation = json.optBoolean("enableHistoryNavigation", enableHistoryNavigation);
         } catch (Exception ignored) {
         }

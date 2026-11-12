@@ -118,6 +118,10 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
           _navigationBarIconColor = config.navigationBarIconColor;
           _useNativeExitDialog = config.useNativeExitDialog;
           _preserveHtmlExitDialog = config.preserveHtmlExitDialog;
+          // Invariant: preserve and material may never both be on.
+          if (_preserveHtmlExitDialog) {
+            _useNativeExitDialog = false;
+          }
           _enableHistoryNavigation = config.enableHistoryNavigation;
           _requestPermissionsAtStartup = config.requestPermissionsAtStartup;
           _requestPermissionsOnFeature = config.requestPermissionsOnFeature;
@@ -814,17 +818,13 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
                 SwitchListTile(
                   title: const Text('Preserve HTML Exit Dialogs'),
                   subtitle: const Text(
-                    'Allows web app modal dialogs (e.g. "Do you want to quit?") to handle the back button without closing the app prematurely.',
+                    'Uses the web app\'s own modal dialog (e.g. "Do you want to quit?") for the back button. Its Exit button closes the app. Enabled by default.',
                   ),
                   value: _preserveHtmlExitDialog,
-                  onChanged: (val) {
-                    setState(() {
-                      _preserveHtmlExitDialog = val;
-                      if (val) {
-                        _useNativeExitDialog = false;
-                      }
-                    });
-                  },
+                  onChanged: (val) => setState(() {
+                    _preserveHtmlExitDialog = val;
+                    if (val) _useNativeExitDialog = false;
+                  }),
                 ),
                 const Divider(),
                 SwitchListTile(
@@ -839,17 +839,13 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
                 SwitchListTile(
                   title: const Text('Native Material 3 Exit Dialog'),
                   subtitle: const Text(
-                    'Shows a polished Android native confirmation dialog when exiting the root page.',
+                    'Material confirmation dialog used only when the page has no HTML exit dialog. Optional, off by default; enabling it turns Preserve off. Both can be disabled.',
                   ),
                   value: _useNativeExitDialog,
-                  onChanged: (val) {
-                    setState(() {
-                      _useNativeExitDialog = val;
-                      if (val) {
-                        _preserveHtmlExitDialog = false;
-                      }
-                    });
-                  },
+                  onChanged: (val) => setState(() {
+                    _useNativeExitDialog = val;
+                    if (val) _preserveHtmlExitDialog = false;
+                  }),
                 ),
               ],
             ),

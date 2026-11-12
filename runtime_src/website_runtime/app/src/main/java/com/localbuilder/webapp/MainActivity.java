@@ -45,6 +45,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
+import android.webkit.JavascriptInterface;
 
 import org.json.JSONObject;
 
@@ -73,6 +75,122 @@ public class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
     private static final String DEFAULT_START = "https://" + ASSET_HOST + "/assets/public/index.html";
 
+    /** Window in which a second back press exits while "preserve HTML exit dialog" is on. */
+    private static final long BACK_EXIT_WINDOW_MS = 2000L;
+
+    /**
+     * Shared DOM probe: finds a visible dialog/modal, including custom markup
+     * whose id/class merely contains keywords such as exit, quit, modal or popup.
+     * Top-level same-origin iframes are scanned as well.
+     */
+    private static final String DIALOG_PROBE_JS =
+            "  var __sel='dialog[open],[role=\"dialog\"],[role=\"alertdialog\"],[aria-modal=\"true\"],[data-exit-dialog],[data-exit-modal],[id*=\"exit\"],[id*=\"quit\"],[id*=\"modal\"],[id*=\"dialog\"],[id*=\"popup\"],[id*=\"overlay\"],[id*=\"confirm\"],[class*=\"exit\"],[class*=\"quit\"],[class*=\"modal\"],[class*=\"dialog\"],[class*=\"popup\"],[class*=\"overlay\"],[class*=\"backdrop\"],[class*=\"confirm\"]';"
+          + "  function __docs(){var out=[document];try{for(var i=0;i<window.frames.length;i++){try{if(window.frames[i].document)out.push(window.frames[i].document);}catch(e){}}}catch(e){}return out;}"
+          + "  function __dialogLike(el,doc){"
+          + "    if(!el||el.nodeType!==1)return false;"
+          + "    var tag=(el.tagName||'').toUpperCase();"
+          + "    var role=(el.getAttribute('role')||'').toLowerCase();"
+          + "    if(tag==='DIALOG'&&el.hasAttribute('open'))return true;"
+          + "    if(role==='dialog'||role==='alertdialog')return true;"
+          + "    if((el.getAttribute('aria-modal')||'').toLowerCase()==='true')return true;"
+          + "    var win=doc.defaultView||window;"
+          + "    var s=win.getComputedStyle(el);"
+          + "    if(!s)return false;"
+          + "    if(s.display==='none'||s.visibility==='hidden'||parseFloat(s.opacity)<0.05)return false;"
+          + "    var r=el.getBoundingClientRect();"
+          + "    if(r.width<8||r.height<8)return false;"
+          + "    var name=((el.id||'')+' '+(typeof el.className==='string'?el.className:'')).toLowerCase();"
+          + "    if(!/exit|quit|leave|confirm|modal|dialog|popup|overlay|backdrop|sheet|drawer/.test(name))return false;"
+          + "    if(s.position==='fixed'||s.position==='absolute')return true;"
+          + "    return r.width>=160&&r.height>=60;"
+          + "  }"
+          + "  function __snapshot(){var out=[];var docs=__docs();for(var d=0;d<docs.length;d++){try{var list=docs[d].querySelectorAll(__sel);for(var i=0;i<list.length;i++){if(__dialogLike(list[i],docs[d]))out.push(list[i]);}}catch(e){}}return out;}"
+          + "  function __fire(name){var docs=__docs();for(var d=0;d<docs.length;d++){try{var t=docs[d];var w=t.defaultView||window;var ev;try{ev=new w.CustomEvent(name,{cancelable:true,bubbles:true});}catch(e){ev=t.createEvent('Event');ev.initEvent(name,true,true);}t.dispatchEvent(ev);}catch(e){}}}"
+          + "  function __popstate(){try{window.dispatchEvent(new PopStateEvent('popstate',{state:window.history.state}));}catch(e){try{var ev=document.createEvent('PopStateEvent');ev.initPopStateEvent('popstate',false,false,window.history.state);window.dispatchEvent(ev);}catch(_){}}}";
+
+    /**
+     * Hands the hardware back gesture to the loaded web application.
+     *
+     * Triggers every convention a web app may use for its own exit dialog:
+     * a global handler (handleHardwareBackButton / onBackButton / ...),
+     * the "appexitrequest" and Cordova "backbutton" events, and finally a
+     * synthetic "popstate" for history/sentinel based dialogs.
+     *
+     * Returns:
+     *   DIALOG_OPEN   - a web dialog is now visible
+     *   DIALOG_CLOSED - the press dismissed an already open web dialog
+     *   NOT_HANDLED   - the page ignored the press; native double-press exit applies
+     */
+    private static final String BACK_EVENT_JS =
+            "(function(){"
+          + DIALOG_PROBE_JS
+          + "  var before=__snapshot();"
+          + "  try{"
+          + "    var names=['handleHardwareBackButton','onBackButton','handleBackButton','onBackPressed','handleBackPress','onHardwareBackPressed','handleAndroidBackButton'];"
+          + "    for(var i=0;i<names.length;i++){var fn=window[names[i]];if(typeof fn==='function'){try{fn.call(window);}catch(e){}break;}}"
+          + "  }catch(e){}"
+          + "  __fire('appexitrequest');"
+          + "  __fire('backbutton');"
+          + "  if(before.length===0&&__snapshot().length===0){__popstate();}"
+          + "  var after=__snapshot();"
+          + "  if(after.length>0)return 'DIALOG_OPEN';"
+          + "  if(before.length>0)return 'DIALOG_CLOSED';"
+          + "  return 'NOT_HANDLED';"
+          + "})()";
+
+    /** Returns VISIBLE when the page is already showing a dialog/modal. */
+    private static final String DIALOG_VISIBLE_JS =
+            "(function(){"
+          + DIALOG_PROBE_JS
+          + "  return __snapshot().length>0?'VISIBLE':'HIDDEN';"
+          + "})()";
+
+    /**
+     * Exit bridge injected into every loaded Website page.
+     *
+     * Mirrors the Capacitor runtime's native_feature_bridge.js: overrides
+     * window.close(), provides AndroidBridge/NativeApp exit shims and wires the
+     * confirm/cancel buttons of the page's own exit dialog to the native
+     * implementation, so "Exit" in the HTML dialog actually closes the app.
+     */
+    private static final String EXIT_BRIDGE_JS =
+            "(function(){"
+          + "  if(window.__lbExitBridge)return;"
+          + "  window.__lbExitBridge=true;"
+          + "  var DIALOG='#app-exit-modal,#exit-dialog,#exit-modal,#leave-confirm-modal,#confirm-exit,#quit-dialog,#exitModal,#exitDialog,#quitModal,#exitConfirm,.exit-modal,.exit-dialog,.confirm-exit,.quit-dialog,[data-exit-dialog],[data-exit-modal]';"
+          + "  function dialog(){try{return document.querySelector(DIALOG);}catch(e){return null;}}"
+          + "  function visible(el){if(!el)return false;try{var s=window.getComputedStyle(el);if(!s)return false;if(s.display==='none'||s.visibility==='hidden'||parseFloat(s.opacity)<0.05)return false;var r=el.getBoundingClientRect();return r.width>4&&r.height>4;}catch(e){return false;}}"
+          + "  function exitApp(){try{if(window.__LocalBuilderNative&&window.__LocalBuilderNative.exitApp)window.__LocalBuilderNative.exitApp();}catch(e){}}"
+          + "  function hide(el){if(!el)return;try{if(typeof el.close==='function')el.close();}catch(e){}try{el.classList.add('hidden');el.classList.remove('show','open','is-open');el.style.display='none';el.setAttribute('aria-hidden','true');}catch(e){}}"
+          + "  function confirmExit(){exitApp();}"
+          + "  function cancelExit(){hide(dialog());try{document.dispatchEvent(new CustomEvent('appexitcancelled',{bubbles:true}));}catch(e){}}"
+          + "  window.confirmExitApp=confirmExit;"
+          + "  window.cancelExitApp=cancelExit;"
+          + "  try{window.close=function(){confirmExit();};}catch(e){}"
+          + "  try{"
+          + "    if(!window.AndroidBridge)window.AndroidBridge={};"
+          + "    if(typeof window.AndroidBridge.confirmExit!=='function')window.AndroidBridge.confirmExit=confirmExit;"
+          + "    if(typeof window.AndroidBridge.exitApp!=='function')window.AndroidBridge.exitApp=confirmExit;"
+          + "    if(typeof window.AndroidBridge.cancelExit!=='function')window.AndroidBridge.cancelExit=cancelExit;"
+          + "    window.AndroidBridge.onHtmlExitHandshakeStarted=function(){};"
+          + "  }catch(e){}"
+          + "  try{window.NativeApp=window.NativeApp||{};window.NativeApp.confirmExit=confirmExit;window.NativeApp.exitApp=confirmExit;}catch(e){}"
+          + "  document.addEventListener('appexitconfirm',confirmExit);"
+          + "  document.addEventListener('appexitcancel',cancelExit);"
+          + "  document.addEventListener('click',function(e){"
+          + "    try{"
+          + "      var t=e.target;if(!t||!t.closest)return;"
+          + "      var btn=t.closest('button,a,[role=\"button\"],input[type=\"button\"],input[type=\"submit\"]');"
+          + "      if(!btn||!btn.closest)return;"
+          + "      var dlg=btn.closest(DIALOG);"
+          + "      if(!dlg||!visible(dlg))return;"
+          + "      var sig=((btn.id||'')+' '+(typeof btn.className==='string'?btn.className:'')+' '+(btn.getAttribute('data-action')||'')+' '+(btn.getAttribute('aria-label')||'')+' '+(btn.textContent||'')).toLowerCase();"
+          + "      if(/exit|quit|leave app|close app/.test(sig)){confirmExit();return;}"
+          + "      if(/confirm|yes|ok/.test(sig)&&!(/cancel|stay|no|back/.test(sig))){confirmExit();}"
+          + "    }catch(err){}"
+          + "  },false);"
+          + "})()";
+
     private static final int REQ_STARTUP_PERMS = 100;
     private static final int REQ_WEB_PERMS = 101;
     private static final int REQ_GEO_PERMS = 102;
@@ -84,6 +202,7 @@ public class MainActivity extends Activity {
     private boolean offlineCacheEnabled = true;
     private boolean historyNavigation = true;
     private boolean nativeExitDialog = false;
+    private boolean preserveHtmlExitDialog = true;
     private boolean hideStatusBar = false;
     private boolean hideNavigationBar = false;
     private int statusBarColor = Color.parseColor("#212121");
@@ -105,6 +224,8 @@ public class MainActivity extends Activity {
     private boolean mainFrameFailed = false;
     private boolean triedCacheFallback = false;
     private String failedUrl;
+
+    private long backPressedTime = 0L;
 
     private PermissionRequest pendingWebPermission;
     private String[] pendingWebResources;
@@ -171,15 +292,84 @@ public class MainActivity extends Activity {
             webView.goBack();
             return;
         }
+        if (preserveHtmlExitDialog && webView != null) {
+            handleHtmlExitBack();
+            return;
+        }
         if (nativeExitDialog) {
-            new AlertDialog.Builder(this)
-                    .setMessage("Exit app?")
-                    .setPositiveButton("Exit", (d, w) -> finish())
-                    .setNegativeButton("Cancel", null)
-                    .show();
+            showNativeExitDialog();
             return;
         }
         super.onBackPressed();
+    }
+
+    private void showNativeExitDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Exit Application")
+                .setMessage("Are you sure you want to exit?")
+                .setPositiveButton("Exit", (d, w) -> finish())
+                .setNegativeButton("Cancel", null)
+                .setCancelable(true)
+                .show();
+    }
+
+    /** Called from the injected exit bridge (background JavaBridge thread). */
+    public class ExitBridge {
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(() -> finish());
+        }
+    }
+
+    /**
+     * Gives the web application a chance to show its own exit dialog. If nothing
+     * happens, the first press arms a short window and the second one exits so
+     * the user is never trapped on a page without an exit handler. An open web
+     * dialog is always respected: the press closes it instead of quitting.
+     */
+    private void handleHtmlExitBack() {
+        final WebView view = webView;
+        if (view == null) return;
+        long now = System.currentTimeMillis();
+        if (backPressedTime != 0L && now - backPressedTime <= BACK_EXIT_WINDOW_MS) {
+            // Second press: only quit when the page is not showing a dialog.
+            backPressedTime = 0L; // also cancels a pending delayed prompt
+            view.evaluateJavascript(DIALOG_VISIBLE_JS, value -> {
+                if (value != null && value.contains("VISIBLE")) {
+                    view.evaluateJavascript(BACK_EVENT_JS, null);
+                } else if (nativeExitDialog) {
+                    showNativeExitDialog();
+                } else {
+                    finish();
+                }
+            });
+            return;
+        }
+        backPressedTime = now;
+        final long stamp = now;
+        view.evaluateJavascript(BACK_EVENT_JS, value -> {
+            if (backPressedTime != stamp) return;
+            if (value != null && (value.contains("DIALOG_OPEN") || value.contains("DIALOG_CLOSED"))) {
+                backPressedTime = 0L;
+                return;
+            }
+            // Some frameworks render dialogs asynchronously; re-check shortly after.
+            view.postDelayed(() -> {
+                if (webView != view || backPressedTime != stamp) return;
+                view.evaluateJavascript(DIALOG_VISIBLE_JS, later -> {
+                    if (webView != view || backPressedTime != stamp) return;
+                    if (later != null && later.contains("VISIBLE")) {
+                        backPressedTime = 0L;
+                    } else if (nativeExitDialog) {
+                        backPressedTime = 0L;
+                        showNativeExitDialog();
+                    } else {
+                        Toast.makeText(MainActivity.this,
+                                "Press back again to exit", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }, 600L);
+        });
     }
 
     // ------------------------------------------------------------------ config
@@ -198,7 +388,9 @@ public class MainActivity extends Activity {
         loadingBarEnabled = config.optBoolean("showLoadingBar", true);
         offlineCacheEnabled = config.optBoolean("offlineCache", true);
         historyNavigation = config.optBoolean("enableHistoryNavigation", true);
-        nativeExitDialog = config.optBoolean("useNativeExitDialog", false);
+        preserveHtmlExitDialog = config.optBoolean("preserveHtmlExitDialog", true);
+        // Invariant: preserve and material may never both be on. Both off is valid.
+        nativeExitDialog = config.optBoolean("useNativeExitDialog", false) && !preserveHtmlExitDialog;
 
         String displayMode = config.optString("displayMode", "default");
         boolean fullscreen = "fullscreen".equals(displayMode);
@@ -415,6 +607,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ webview
 
     private void configureWebView() {
+        webView.addJavascriptInterface(new ExitBridge(), "__LocalBuilderNative");
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -628,6 +821,7 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             mainFrameFailed = false;
+            backPressedTime = 0L;
             if (loadingBarEnabled) {
                 loadingBar.setProgress(5);
                 loadingBar.setVisibility(View.VISIBLE);
@@ -639,6 +833,8 @@ public class MainActivity extends Activity {
             loadingBar.setVisibility(View.GONE);
             refreshLayout.setRefreshing(false);
             CookieManager.getInstance().flush();
+            // Wire the page's own exit dialog buttons to the native exit action.
+            view.evaluateJavascript(EXIT_BRIDGE_JS, null);
             if (!mainFrameFailed) {
                 showOffline(false);
                 failedUrl = null;

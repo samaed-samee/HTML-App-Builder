@@ -23,7 +23,7 @@ class ProjectConfiguration {
   final String navigationBarIconColor; // 'auto', 'light', 'dark'
 
   // Back Button & Exit Behavior
-  final bool useNativeExitDialog; // default false
+  final bool useNativeExitDialog; // default false; fallback used only when preserve is off
   final bool preserveHtmlExitDialog; // default true
   final bool enableHistoryNavigation; // default true
 
@@ -83,6 +83,11 @@ class ProjectConfiguration {
     this.showLoadingBar = true,
     this.offlineCache = true,
   });
+
+  /// Material exit dialog is only usable when the HTML exit dialog is not
+  /// preserved. Both may be off; both may never be on at the same time.
+  bool get effectiveUseNativeExitDialog =>
+      useNativeExitDialog && !preserveHtmlExitDialog;
 
   ProjectConfiguration copyWith({
     String? id,
@@ -157,7 +162,7 @@ class ProjectConfiguration {
     mergedWebview['showNavigationBar'] = showNavigationBar;
     mergedWebview['navigationBarColor'] = navigationBarColor;
     mergedWebview['navigationBarIconColor'] = navigationBarIconColor;
-    mergedWebview['useNativeExitDialog'] = useNativeExitDialog;
+    mergedWebview['useNativeExitDialog'] = effectiveUseNativeExitDialog;
     mergedWebview['preserveHtmlExitDialog'] = preserveHtmlExitDialog;
     mergedWebview['enableHistoryNavigation'] = enableHistoryNavigation;
     mergedWebview['requestPermissionsAtStartup'] = requestPermissionsAtStartup;
@@ -197,7 +202,7 @@ class ProjectConfiguration {
       'showNavigationBar': showNavigationBar,
       'navigationBarColor': navigationBarColor,
       'navigationBarIconColor': navigationBarIconColor,
-      'useNativeExitDialog': useNativeExitDialog,
+      'useNativeExitDialog': effectiveUseNativeExitDialog,
       'preserveHtmlExitDialog': preserveHtmlExitDialog,
       'enableHistoryNavigation': enableHistoryNavigation,
       'requestPermissionsAtStartup': requestPermissionsAtStartup,
@@ -227,8 +232,10 @@ class ProjectConfiguration {
     final navigationBarColor = settings['navigationBarColor'] as String? ?? '#212121';
     final navigationBarIconColor = settings['navigationBarIconColor'] as String? ?? 'auto';
 
-    final useNativeExitDialog = settings['useNativeExitDialog'] as bool? ?? false;
     final preserveHtmlExitDialog = settings['preserveHtmlExitDialog'] as bool? ?? true;
+    final rawUseNativeExitDialog = settings['useNativeExitDialog'] as bool? ?? !preserveHtmlExitDialog;
+    // Invariant: preserve and material may never both be on. Both off is valid.
+    final useNativeExitDialog = preserveHtmlExitDialog ? false : rawUseNativeExitDialog;
     final enableHistoryNavigation = settings['enableHistoryNavigation'] as bool? ?? true;
 
     final requestPermissionsAtStartup = settings['requestPermissionsAtStartup'] as bool? ?? false;
