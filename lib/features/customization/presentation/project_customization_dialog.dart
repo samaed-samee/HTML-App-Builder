@@ -58,6 +58,10 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
   bool _showLoadingBar = true;
   bool _offlineCache = true;
 
+  /// Website-only options (pull-to-refresh, loading bar, offline cache) are
+  /// shown only for Website URL projects, not File/ZIP imports.
+  bool get _isWebsiteProject => (_webUrl ?? '').trim().isNotEmpty;
+
   List<String> _approvedPermissions = [
     'android.permission.INTERNET',
     'android.permission.ACCESS_NETWORK_STATE',
@@ -1398,33 +1402,36 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
                       value: _enableHistoryNavigation,
                       onChanged: (val) => setState(() => _enableHistoryNavigation = val),
                     ),
-                    const Divider(height: 16),
-                    SwitchListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Pull-to-Refresh Gesture', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                      subtitle: const Text('Swipe down at the top of the page to reload.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
-                      value: _pullToRefresh,
-                      onChanged: (val) => setState(() => _pullToRefresh = val),
-                    ),
-                    const Divider(height: 16),
-                    SwitchListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Top Loading Progress Bar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                      subtitle: const Text('Displays a thin progress bar at the top edge while pages load.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
-                      value: _showLoadingBar,
-                      onChanged: (val) => setState(() => _showLoadingBar = val),
-                    ),
-                    const Divider(height: 16),
-                    SwitchListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Smart Offline Cache', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                      subtitle: const Text('Loads cached pages when offline and falls back to native retry screen.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
-                      value: _offlineCache,
-                      onChanged: (val) => setState(() => _offlineCache = val),
-                    ),
+                    // Website-only options — hidden for File/ZIP projects.
+                    if (_isWebsiteProject) ...[
+                      const Divider(height: 16),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Pull-to-Refresh Gesture', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                        subtitle: const Text('Swipe down at the top of the page to reload.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
+                        value: _pullToRefresh,
+                        onChanged: (val) => setState(() => _pullToRefresh = val),
+                      ),
+                      const Divider(height: 16),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Top Loading Progress Bar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                        subtitle: const Text('Displays a thin progress bar at the top edge while pages load.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
+                        value: _showLoadingBar,
+                        onChanged: (val) => setState(() => _showLoadingBar = val),
+                      ),
+                      const Divider(height: 16),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Smart Offline Cache', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                        subtitle: const Text('Loads cached pages when offline and falls back to native retry screen.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
+                        value: _offlineCache,
+                        onChanged: (val) => setState(() => _offlineCache = val),
+                      ),
+                    ],
                   ],
                 ),
               ),

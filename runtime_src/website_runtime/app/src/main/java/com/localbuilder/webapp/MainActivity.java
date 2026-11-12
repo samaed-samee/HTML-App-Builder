@@ -191,6 +191,63 @@ public class MainActivity extends Activity {
           + "  },false);"
           + "})()";
 
+    /**
+     * Material 3 exit confirmation overlay for Website projects.
+     * Pixel-identical to the dialog injected for File/ZIP (Capacitor) projects,
+     * so both runtimes present the same exit confirmation.
+     */
+    private static final String M3_EXIT_DIALOG_JS =
+            "(function(){"
+          + "  if(window.__lbM3Ready)return 'OK';"
+          + "  window.__lbM3Ready=true;"
+          + "  var ID='__lb_m3_exit_dialog__';"
+          + "  function existing(){try{return document.getElementById(ID);}catch(e){return null;}}"
+          + "  function hide(){var o=existing();if(!o)return false;try{o.style.opacity='0';var c=o.firstChild;if(c)c.style.transform='scale(0.9)';}catch(e){}setTimeout(function(){try{if(o.parentNode)o.parentNode.removeChild(o);}catch(e){}},220);return true;}"
+          + "  window.__lbM3Hide=hide;"
+          + "  window.__lbM3Visible=function(){return !!existing();};"
+          + "  window.__lbM3Show=function(){"
+          + "    if(existing())return 'OK';"
+          + "    var dark=false;try{dark=!!(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);}catch(e){}"
+          + "    var surface=dark?'#1e293b':'#ffffff';"
+          + "    var text=dark?'#f8fafc':'#0f172a';"
+          + "    var sub=dark?'#94a3b8':'#64748b';"
+          + "    var border=dark?'rgba(255,255,255,0.1)':'rgba(0,0,0,0.08)';"
+          + "    var iconBg=dark?'rgba(239,68,68,0.18)':'#fee2e2';"
+          + "    var iconFg=dark?'#f87171':'#dc2626';"
+          + "    var cancelBg=dark?'rgba(255,255,255,0.08)':'#f1f5f9';"
+          + "    var cancelFg=dark?'#e2e8f0':'#334155';"
+          + "    var exitBg=dark?'#ef4444':'#dc2626';"
+          + "    var exitFg='#ffffff';"
+          + "    var overlay=document.createElement('div');"
+          + "    overlay.id=ID;"
+          + "    overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,0.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:24px;opacity:0;transition:opacity 0.2s cubic-bezier(0,0,0.2,1);font-family:system-ui,-apple-system,Roboto,Arial,sans-serif;box-sizing:border-box;';"
+          + "    var card=document.createElement('div');"
+          + "    card.style.cssText='background:'+surface+';color:'+text+';width:100%;max-width:330px;border-radius:28px;padding:24px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5),0 0 0 1px '+border+';text-align:center;transform:scale(0.9);transition:transform 0.24s cubic-bezier(0.1,0.9,0.2,1);box-sizing:border-box;';"
+          + "    card.innerHTML='<div style=\"width:56px;height:56px;border-radius:28px;background:'+iconBg+';color:'+iconFg+';display:inline-flex;align-items:center;justify-content:center;margin-bottom:16px;\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"></path><polyline points=\"16 17 21 12 16 7\"></polyline><line x1=\"21\" y1=\"12\" x2=\"9\" y2=\"12\"></line></svg></div><h3 style=\"margin:0 0 8px 0;font-size:20px;font-weight:700;letter-spacing:-0.3px;color:'+text+';line-height:1.3;\">Exit Application?</h3><p style=\"margin:0 0 24px 0;font-size:14px;color:'+sub+';line-height:1.45;\">Are you sure you want to exit?</p><div style=\"display:flex;gap:12px;\"><button id=\"__lb_m3_cancel__\" style=\"flex:1;padding:12px 16px;border-radius:24px;background:'+cancelBg+';color:'+cancelFg+';border:none;font-size:14.5px;font-weight:600;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent;\">Cancel</button><button id=\"__lb_m3_confirm__\" style=\"flex:1;padding:12px 16px;border-radius:24px;background:'+exitBg+';color:'+exitFg+';border:none;font-size:14.5px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(220,38,38,0.35);outline:none;-webkit-tap-highlight-color:transparent;\">Exit</button></div>';"
+          + "    overlay.appendChild(card);"
+          + "    try{if(document.body)document.body.appendChild(overlay);else(document.documentElement||document).appendChild(overlay);}catch(e){return 'ERROR';}"
+          + "    try{if(typeof navigator.vibrate==='function')navigator.vibrate(25);}catch(e){}"
+          + "    try{requestAnimationFrame(function(){overlay.style.opacity='1';card.style.transform='scale(1)';});}catch(e){overlay.style.opacity='1';card.style.transform='scale(1)';}"
+          + "    var c=document.getElementById('__lb_m3_cancel__');"
+          + "    var k=document.getElementById('__lb_m3_confirm__');"
+          + "    if(c)c.onclick=function(e){if(e)e.stopPropagation();hide();};"
+          + "    if(k)k.onclick=function(e){if(e)e.stopPropagation();hide();try{if(window.__LocalBuilderNative&&window.__LocalBuilderNative.exitApp)window.__LocalBuilderNative.exitApp();}catch(err){}};"
+          + "    overlay.onclick=function(e){if(e&&e.target===overlay)hide();};"
+          + "    return 'OK';"
+          + "  };"
+          + "  return 'OK';"
+          + "})()";
+
+    private static final String M3_VISIBLE_JS =
+            "(function(){try{return window.__lbM3Visible&&window.__lbM3Visible()?'OPEN':'CLOSED';}catch(e){return 'CLOSED';}})()";
+
+    private static final String M3_HIDE_JS =
+            "(function(){try{if(window.__lbM3Hide)window.__lbM3Hide();}catch(e){}})()";
+
+    private static final String M3_SHOW_JS =
+            M3_EXIT_DIALOG_JS
+          + ";(function(){try{return window.__lbM3Show?window.__lbM3Show():'MISSING';}catch(e){return 'ERROR';}})()";
+
     private static final int REQ_STARTUP_PERMS = 100;
     private static final int REQ_WEB_PERMS = 101;
     private static final int REQ_GEO_PERMS = 102;
@@ -288,6 +345,21 @@ public class MainActivity extends Activity {
             hideCustomView();
             return;
         }
+        if (nativeExitDialog && webView != null) {
+            final WebView view = webView;
+            view.evaluateJavascript(M3_VISIBLE_JS, value -> {
+                if (value != null && value.contains("OPEN")) {
+                    view.evaluateJavascript(M3_HIDE_JS, null);
+                } else {
+                    handleBackNavigation();
+                }
+            });
+            return;
+        }
+        handleBackNavigation();
+    }
+
+    private void handleBackNavigation() {
         if (historyNavigation && webView != null && webView.canGoBack()) {
             webView.goBack();
             return;
@@ -297,10 +369,23 @@ public class MainActivity extends Activity {
             return;
         }
         if (nativeExitDialog) {
-            showNativeExitDialog();
+            showExitConfirmation();
             return;
         }
         super.onBackPressed();
+    }
+
+    /** Injects and opens the Material 3 exit overlay; falls back to the native dialog. */
+    private void showExitConfirmation() {
+        final WebView view = webView;
+        if (view == null) {
+            showNativeExitDialog();
+            return;
+        }
+        view.evaluateJavascript(M3_SHOW_JS,
+                value -> {
+                    if (value == null || !value.contains("OK")) showNativeExitDialog();
+                });
     }
 
     private void showNativeExitDialog() {
@@ -338,7 +423,7 @@ public class MainActivity extends Activity {
                 if (value != null && value.contains("VISIBLE")) {
                     view.evaluateJavascript(BACK_EVENT_JS, null);
                 } else if (nativeExitDialog) {
-                    showNativeExitDialog();
+                    showExitConfirmation();
                 } else {
                     finish();
                 }
@@ -362,7 +447,7 @@ public class MainActivity extends Activity {
                         backPressedTime = 0L;
                     } else if (nativeExitDialog) {
                         backPressedTime = 0L;
-                        showNativeExitDialog();
+                        showExitConfirmation();
                     } else {
                         Toast.makeText(MainActivity.this,
                                 "Press back again to exit", Toast.LENGTH_SHORT).show();
@@ -835,6 +920,7 @@ public class MainActivity extends Activity {
             CookieManager.getInstance().flush();
             // Wire the page's own exit dialog buttons to the native exit action.
             view.evaluateJavascript(EXIT_BRIDGE_JS, null);
+            view.evaluateJavascript(M3_EXIT_DIALOG_JS, null);
             if (!mainFrameFailed) {
                 showOffline(false);
                 failedUrl = null;

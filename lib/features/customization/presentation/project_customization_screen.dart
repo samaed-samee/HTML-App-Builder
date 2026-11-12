@@ -61,6 +61,10 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
   bool _showLoadingBar = true;
   bool _offlineCache = true;
 
+  /// Website-only options (pull-to-refresh, loading bar, offline cache) are
+  /// shown only for Website URL projects, not File/ZIP imports.
+  bool get _isWebsiteProject => (_webUrl ?? '').trim().isNotEmpty;
+
   List<String> _approvedPermissions = [
     'android.permission.INTERNET',
     'android.permission.ACCESS_NETWORK_STATE',
@@ -698,57 +702,60 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.web_rounded, color: AppTheme.primaryAccent(context), size: 24),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Website Experience & Offline Cache',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        // Website-only options — hidden for File/ZIP projects.
+        if (_isWebsiteProject) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.web_rounded, color: AppTheme.primaryAccent(context), size: 24),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text(
+                          'Website Experience & Offline Cache',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Configure native pull-to-refresh, top loading progress indicator, and smart offline caching for Website-to-APK builds.',
-                  style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
-                ),
-                const SizedBox(height: 16),
-                SwitchListTile(
-                  title: const Text('Pull-to-Refresh Gesture'),
-                  subtitle: const Text('Swipe down from the top of the page to reload.'),
-                  value: _pullToRefresh,
-                  onChanged: (val) => setState(() => _pullToRefresh = val),
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: const Text('Top Loading Progress Bar'),
-                  subtitle: const Text('Shows a sleek Chrome-style progress bar while pages load.'),
-                  value: _showLoadingBar,
-                  onChanged: (val) => setState(() => _showLoadingBar = val),
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: const Text('Smart Offline Cache'),
-                  subtitle: const Text(
-                    'Serves previously visited pages from local cache when offline, with automatic reconnect & retry fallback.',
+                    ],
                   ),
-                  value: _offlineCache,
-                  onChanged: (val) => setState(() => _offlineCache = val),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  Text(
+                    'Configure native pull-to-refresh, top loading progress indicator, and smart offline caching for Website-to-APK builds.',
+                    style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
+                  ),
+                  const SizedBox(height: 16),
+                  SwitchListTile(
+                    title: const Text('Pull-to-Refresh Gesture'),
+                    subtitle: const Text('Swipe down from the top of the page to reload.'),
+                    value: _pullToRefresh,
+                    onChanged: (val) => setState(() => _pullToRefresh = val),
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    title: const Text('Top Loading Progress Bar'),
+                    subtitle: const Text('Shows a sleek Chrome-style progress bar while pages load.'),
+                    value: _showLoadingBar,
+                    onChanged: (val) => setState(() => _showLoadingBar = val),
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    title: const Text('Smart Offline Cache'),
+                    subtitle: const Text(
+                      'Serves previously visited pages from local cache when offline, with automatic reconnect & retry fallback.',
+                    ),
+                    value: _offlineCache,
+                    onChanged: (val) => setState(() => _offlineCache = val),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 16),
+          const SizedBox(height: 16),
+        ],
         // Permission Prompting Option Card
         Card(
           child: Padding(
