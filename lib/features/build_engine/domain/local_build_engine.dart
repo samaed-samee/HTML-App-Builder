@@ -517,25 +517,50 @@ class LocalBuildEngine {
           message: 'Signing Android package with Keystore RSA-SHA256...',
         );
 
-        final profile = (buildType == BuildType.debugApk)
-            ? await _keystoreService.getOrCreateDebugProfile()
-            : (signingProfile ?? await _keystoreService.getOrCreateDefaultProfile(appName: configuration.appName));
-        final alias = profile.keyAlias;
-        final keyPass = (buildType == BuildType.debugApk)
-            ? 'androiddebugkey'
-            : await _keystoreService.getPassword(profile.keyAlias);
-        log('Signing', 'Signing package with alias: $alias (profile: ${profile.profileName})');
+        final isDebugBuild = buildType == BuildType.debugApk;
+        final useAutoIdentity = !isDebugBuild &&
+            (signingProfile == null || signingProfile.isBuiltInDefault);
+
+        late final String alias;
+        String? keyStoreAlias;
+        String? keystorePath;
+        String? keyPass;
+        late final String signingLabel;
+
+        if (isDebugBuild) {
+          final profile = await _keystoreService.getOrCreateDebugProfile();
+          alias = profile.keyAlias;
+          keyPass = 'androiddebugkey';
+          signingLabel = profile.profileName;
+        } else if (useAutoIdentity) {
+          // Every generated app gets its own AndroidKeyStore identity, derived
+          // from the package name. It is stable across rebuilds of the same
+          // project, but never shared with unrelated apps — sharing one key
+          // across many APKs makes Play Protect treat them as the same unknown
+          // app and produces repeated "hasn't seen this app before" warnings.
+          keyStoreAlias = KeystoreService.autoAliasForPackage(configuration.packageId);
+          alias = keyStoreAlias;
+          signingLabel = 'Auto per-app key';
+        } else {
+          final profile = signingProfile!;
+          alias = profile.keyAlias;
+          keyPass = await _keystoreService.getPassword(profile.keyAlias);
+          keystorePath = profile.keystorePath;
+          signingLabel = profile.profileName;
+        }
+        log('Signing', 'Signing package with alias: $alias (profile: $signingLabel)');
 
         if (!isAab) {
           await ApkSigner.signApk(
             unsignedApk: unsignedOutputFile,
             signedApkOutput: finalOutputFile,
             alias: alias,
-            keystorePath: profile.isBuiltInDefault ? null : profile.keystorePath,
-            keystorePassword: profile.isBuiltInDefault ? null : keyPass,
-            keyPassword: profile.isBuiltInDefault ? null : keyPass,
+            keyStoreAlias: keyStoreAlias,
+            keystorePath: keystorePath,
+            keystorePassword: keyPass,
+            keyPassword: keyPass,
             appName: configuration.appName,
-            isDebug: buildType == BuildType.debugApk,
+            isDebug: isDebugBuild,
           );
         } else {
           await unsignedOutputFile.copy(finalOutputFile.path);

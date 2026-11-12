@@ -670,7 +670,7 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                                               ? 'Custom Keystore Required'
                                               : isCustomKey
                                                   ? _selectedSigningProfile!.profileName
-                                                  : 'Standard Release Key (Default)',
+                                                  : 'Unique App Signing Key (Auto)',
                                           style: TextStyle(
                                             fontWeight: FontWeight.bold,
                                             fontSize: 13,
@@ -707,7 +707,7 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                                             border: Border.all(color: AppTheme.success.withValues(alpha: 0.3)),
                                           ),
                                           child: const Text(
-                                            'Play Protect Safe',
+                                            'Unique Per App',
                                             style: TextStyle(
                                               fontSize: 10,
                                               fontWeight: FontWeight.bold,
@@ -724,7 +724,7 @@ class _BuildStudioDialogState extends ConsumerState<BuildStudioDialog> {
                                         ? 'Google Play requires developer-owned keystores. Default key cannot be used.'
                                         : isCustomKey
                                             ? 'Alias: ${_selectedSigningProfile!.keyAlias} • Developer Keystore'
-                                            : 'Alias: release • Built-in release signature (Play Protect Verified)',
+                                            : 'Auto-generated per app • signature stays stable across rebuilds',
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: isAabMissingKey

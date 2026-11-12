@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import '../../../core/database/app_database.dart';
 import '../../../core/database/tables.dart';
@@ -102,6 +105,25 @@ class KeystoreService {
     return maps.map((m) => SigningProfile.fromMap(m)).toList();
   }
 
+  /// Stable AndroidKeyStore alias for a project's unique signing identity.
+  ///
+  /// Unlike the old fixed `LocalAppBuilderReleaseKey` entry, this alias is
+  /// derived from the package name so every generated app gets its own key.
+  /// That prevents multiple unrelated apps from sharing one certificate (which
+  /// makes Play Protect treat them as the same unknown app) while keeping the
+  /// signature stable across rebuilds of the same project.
+  static String autoAliasForPackage(String packageId) {
+    final digest = sha256.convert(utf8.encode(packageId.trim().toLowerCase())).toString();
+    return 'lb_app_${digest.substring(0, 24)}';
+  }
+
+  /// Generates a cryptographically strong random keystore password.
+  static String generateRandomPassword() {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    final random = Random.secure();
+    return List<String>.generate(32, (_) => alphabet[random.nextInt(alphabet.length)]).join();
+  }
+
   /// Returns the default signing profile or generates a verified default.
   Future<SigningProfile> getOrCreateDefaultProfile({String? appName}) async {
     final db = await _appDatabase.database;
@@ -112,17 +134,29 @@ class KeystoreService {
     );
 
     if (maps.isNotEmpty) {
-      return SigningProfile.fromMap(maps.first);
+      final existing = SigningProfile.fromMap(maps.first);
+      // Legacy profiles used a hardcoded password. Keep them working if the
+      // secret still exists in secure storage, but never reuse a predictable
+      // password for newly generated keys.
+      final existingPassword = await _secureStorage.getKeystorePassword(existing.keyAlias);
+      if (existingPassword != null && existingPassword.isNotEmpty) {
+        return existing;
+      }
+      await db.delete(
+        DatabaseTables.tableSigningProfiles,
+        where: 'is_default = 1',
+      );
     }
 
+    final password = generateRandomPassword();
     return await generateKeystore(
       profileName: 'Standard Release Key (Default)',
       isDefault: true,
       params: KeystoreParams(
         fileName: 'standard_release.keystore',
-        keystorePassword: 'AppBuilderPassword123',
+        keystorePassword: password,
         keyAlias: 'release',
-        keyPassword: 'AppBuilderPassword123',
+        keyPassword: password,
         commonName: (appName != null && appName.trim().isNotEmpty) ? appName.trim() : 'HTML Web App',
         organization: (appName != null && appName.trim().isNotEmpty) ? '${appName.trim()} Studio' : 'HTML App Publisher',
         city: 'San Francisco',

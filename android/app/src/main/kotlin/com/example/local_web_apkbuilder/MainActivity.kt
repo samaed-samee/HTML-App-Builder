@@ -86,6 +86,7 @@ class MainActivity : FlutterActivity() {
                     val keystorePath = call.argument<String>("keystorePath")
                     val keystorePassword = call.argument<String>("keystorePassword")
                     val keyAlias = call.argument<String>("keyAlias")
+                    val keyStoreAlias = call.argument<String>("keyStoreAlias")
                     val keyPassword = call.argument<String>("keyPassword")
                     val appName = call.argument<String>("appName")
                     val isDebug = call.argument<Boolean>("isDebug") ?: false
@@ -106,6 +107,7 @@ class MainActivity : FlutterActivity() {
                                 keystorePath = keystorePath,
                                 keystorePassword = keystorePassword,
                                 keyAlias = keyAlias,
+                                keyStoreAlias = keyStoreAlias,
                                 keyPassword = keyPassword,
                                 appName = appName,
                                 isDebug = isDebug
@@ -273,6 +275,7 @@ class MainActivity : FlutterActivity() {
         keystorePath: String?,
         keystorePassword: String?,
         keyAlias: String?,
+        keyStoreAlias: String? = null,
         keyPassword: String?,
         appName: String? = null,
         isDebug: Boolean = false
@@ -307,17 +310,30 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        // 2. If no keystore or failed, generate/use default debug key
+        // 2. If no keystore or failed, use a stable, per-app AndroidKeyStore key.
         if (privateKey == null || certificate == null) {
-            val debugPair = if (isDebug) {
+            if (isDebug) {
                 effectiveAlias = "androiddebugkey"
-                getOrCreateDefaultDebugKey()
+                val debugPair = getOrCreateDefaultDebugKey()
+                privateKey = debugPair.first
+                certificate = debugPair.second
             } else {
-                effectiveAlias = "release"
-                getOrCreateDefaultReleaseKey(appName)
+                // A unique alias per app keeps signatures independent between
+                // projects. Reusing one global alias for every build means all
+                // generated APKs share a certificate — Play Protect then treats
+                // each new app as the same repeatedly-seen unknown developer.
+                val alias = if (!keyStoreAlias.isNullOrBlank()) {
+                    keyStoreAlias
+                } else {
+                    "LocalAppBuilderReleaseKey_" + Integer.toHexString(
+                        (appName ?: "HTML Web App").trim().lowercase().hashCode()
+                    )
+                }
+                effectiveAlias = alias
+                val releasePair = getOrCreateAppReleaseKey(alias, appName)
+                privateKey = releasePair.first
+                certificate = releasePair.second
             }
-            privateKey = debugPair.first
-            certificate = debugPair.second
         }
 
         if (outputFile.exists()) {
@@ -465,7 +481,7 @@ class MainActivity : FlutterActivity() {
             val entry = keyStore.getEntry(alias, null)
             if (entry is KeyStore.PrivateKeyEntry) {
                 val cert = entry.certificate as? X509Certificate
-                if (cert != null && !cert.subjectDN.name.contains("Android Debug")) {
+                if (cert != null && cert.subjectDN.name.contains("Android Debug")) {
                     return Pair(entry.privateKey, cert)
                 }
             }
@@ -495,14 +511,17 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Gets or generates an official RSA 2048-bit release key and X.509 certificate using AndroidKeyStore.
-     * Uses dynamic application details for the Certificate Subject to ensure clean, legitimate
-     * certificate signatures without debug or dummy placeholders that trigger Play Protect scan warnings.
+     * Gets or generates an RSA 2048-bit release key and X.509 certificate in AndroidKeyStore
+     * under the provided alias. The certificate subject uses the app's real name; if an
+     * existing entry was created for a different app name it is replaced, so a certificate
+     * never claims to belong to an unrelated application.
      */
-    private fun getOrCreateDefaultReleaseKey(appName: String?): Pair<PrivateKey, X509Certificate> {
+    private fun getOrCreateAppReleaseKey(
+        alias: String,
+        appName: String?
+    ): Pair<PrivateKey, X509Certificate> {
         val cleanName = if (!appName.isNullOrBlank()) appName.trim() else "HTML Web App"
         val cleanOrg = "$cleanName Studio"
-        val alias = "LocalAppBuilderReleaseKey"
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
         if (keyStore.containsAlias(alias)) {
@@ -536,6 +555,11 @@ class MainActivity : FlutterActivity() {
         val cert = keyStore.getCertificate(alias) as X509Certificate
         val privKey = keyStore.getKey(alias, null) as PrivateKey
         return Pair(privKey, cert)
+    }
+
+    /** Legacy entry point kept for compatibility with older callers. */
+    private fun getOrCreateDefaultReleaseKey(appName: String?): Pair<PrivateKey, X509Certificate> {
+        return getOrCreateAppReleaseKey("LocalAppBuilderReleaseKey", appName)
     }
 
     /**
@@ -595,9 +619,18 @@ class MainActivity : FlutterActivity() {
                         else -> {
                             try { unregisterReceiver(this) } catch (_: Exception) {}
                             activeInstallReceiver = null
+                            val friendlyMessage = if (
+                                message.contains("INCOMPATIBLE", ignoreCase = true) ||
+                                message.contains("signatures do not match", ignoreCase = true) ||
+                                message.contains("SIGNATURE", ignoreCase = true)
+                            ) {
+                                "An older build of this app signed with a different key is installed. Uninstall it once, then install this APK."
+                            } else {
+                                message
+                            }
                             methodChannel?.invokeMethod(
                                 "onInstallResult",
-                                mapOf("success" to false, "status" to status, "message" to message)
+                                mapOf("success" to false, "status" to status, "message" to friendlyMessage)
                             )
                         }
                     }
