@@ -411,6 +411,153 @@ class NativeBridgeScript {
     confirmExit();
   };
 
+  // ==========================================
+  // PAGE DIALOG DETECTION (framework-agnostic)
+  // ==========================================
+  // Web apps use arbitrary markup for their confirm/exit dialogs (#dialog-backdrop,
+  // role=alertdialog, .modal.show, ...). These helpers find whatever the page is
+  // currently showing so the hardware back button can respect it.
+
+  // Classes/attributes web apps toggle when they open an overlay.
+  const OPEN_STATE_TOKENS = [
+    'show', 'shown', 'open', 'opened', 'is-open', 'isopen', 'is-visible',
+    'visible', 'active-modal', 'modal-open', 'modal--open'
+  ];
+
+  function classHasOpenToken(value) {
+    if (!value) return false;
+    const parts = String(value).toLowerCase().split(/\s+/);
+    for (let i = 0; i < parts.length; i++) {
+      if (OPEN_STATE_TOKENS.indexOf(parts[i]) !== -1) return true;
+    }
+    return false;
+  }
+
+  // True when the element itself carries an "I am open" marker (class or attribute).
+  function hasOpenStateMarker(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      if (classHasOpenToken(el.getAttribute('class'))) return true;
+      if (el.hasAttribute('open')) return true;
+      const dataOpen = (el.getAttribute('data-open') || '').toLowerCase();
+      if (dataOpen === 'true' || dataOpen === '1') return true;
+    } catch (_) {}
+    return false;
+  }
+
+  // strict mode (allowOpening = false): the element must be visibly rendered.
+  // allowOpening mode: also accept a surface the page has just opened whose fade-in
+  // transition has not been painted yet — computed opacity is still 0 in the same
+  // JavaScript task, but the page already applied its open-state class/attribute
+  // (e.g. `.dialog-backdrop.show`) and re-enabled pointer events.
+  function isElementShown(el, allowOpening) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      if (el.hasAttribute('hidden')) return false;
+      if ((el.getAttribute('aria-hidden') || '').toLowerCase() === 'true') return false;
+      const s = window.getComputedStyle(el);
+      if (!s) return false;
+      if (s.display === 'none' || s.visibility === 'hidden') return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) return false;
+      if (parseFloat(s.opacity) >= 0.05) return true;
+      if (!allowOpening) return false;
+      // Closed overlays are usually pointer-events:none; open ones accept taps.
+      if (s.pointerEvents === 'none') return false;
+      return hasOpenStateMarker(el) || hasOpenStateMarker(el.parentElement);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  const DIALOG_CANDIDATE_SELECTOR =
+    'dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"],' +
+    '[data-exit-dialog],[data-exit-modal],' +
+    '[id*="exit"],[id*="quit"],[id*="modal"],[id*="dialog"],[id*="popup"],[id*="overlay"],[id*="confirm"],' +
+    '[class*="exit"],[class*="quit"],[class*="modal"],[class*="dialog"],[class*="popup"],[class*="overlay"],' +
+    '[class*="backdrop"],[class*="confirm"]';
+
+  function dialogCandidates() {
+    try {
+      return document.querySelectorAll(DIALOG_CANDIDATE_SELECTOR);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  // A dialog surface is the overlay/dialog itself, never the buttons inside it.
+  function isDialogSurface(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const tag = (el.tagName || '').toUpperCase();
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'LABEL' ||
+        tag === 'IMG' || tag === 'SPAN' || tag === 'P' || tag === 'H1' ||
+        tag === 'H2' || tag === 'H3' || tag === 'H4') return false;
+    const role = (el.getAttribute('role') || '').toLowerCase();
+    if (tag === 'DIALOG' || role === 'dialog' || role === 'alertdialog' ||
+        (el.getAttribute('aria-modal') || '').toLowerCase() === 'true') return true;
+    let pos = '';
+    try { pos = window.getComputedStyle(el).position; } catch (_) {}
+    return pos === 'fixed' || pos === 'absolute';
+  }
+
+  function findPageDialog(allowOpening) {
+    const list = dialogCandidates();
+    for (let i = 0; i < list.length; i++) {
+      const el = list[i];
+      if (!isDialogSurface(el)) continue;
+      if (isElementShown(el, !!allowOpening)) return el;
+    }
+    return null;
+  }
+
+  // Snapshot helper: a dialog inserted into the DOM during the back press is
+  // definitely the page reacting to it, even if its fade-in has not been painted.
+  function snapshotDialogCandidates() {
+    const list = dialogCandidates();
+    const seen = [];
+    for (let i = 0; i < list.length; i++) seen.push(list[i]);
+    return seen;
+  }
+
+  function findNewlyInsertedDialog(previous) {
+    const list = dialogCandidates();
+    for (let i = 0; i < list.length; i++) {
+      const el = list[i];
+      if (previous.indexOf(el) !== -1) continue;
+      if (!isDialogSurface(el)) continue;
+      try {
+        if (el.hasAttribute('hidden')) continue;
+        if ((el.getAttribute('aria-hidden') || '').toLowerCase() === 'true') continue;
+        const s = window.getComputedStyle(el);
+        if (!s || s.display === 'none' || s.visibility === 'hidden') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8) continue;
+        return el;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  // Replays the popstate event a history-guard page (pushState sentinel + popstate)
+  // uses for its back handler. Needed because Chromium marks same-document history
+  // entries created without a user gesture as "skippable" on a cold start: the
+  // native goBack() never fires popstate, so the page's exit dialog never opens.
+  function dispatchPopState() {
+    try {
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+      return true;
+    } catch (_) {
+      try {
+        const ev = document.createEvent('PopStateEvent');
+        ev.initPopStateEvent('popstate', false, false, window.history.state);
+        window.dispatchEvent(ev);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
   /**
    * Back Button Dispatcher:
    * 1. If Material 3 exit dialog is open, dismisses it.
@@ -498,14 +645,50 @@ class NativeBridgeScript {
     }
 
     // 2. If preserveHtmlExitDialog is true:
-    // Check for genuine open NON-EXIT modal/dialog (e.g. photo lightbox, dropdown, alert) and dismiss it
-    const openNonExitModal = document.querySelector(
-      'dialog[open]:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog), ' +
-      '.modal.show:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog), ' +
-      '[role="dialog"]:not([aria-hidden="true"]):not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog), ' +
-      '.is-open:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog), ' +
-      '.active-modal:not(#app-exit-modal):not(#exit-dialog):not(#exit-modal):not(#leave-confirm-modal):not(.exit-modal):not(.exit-dialog)'
-    );
+    // 2a. The page is already showing one of its own dialogs (any markup) → the
+    // press dismisses it and keeps the app open. Let the page's own back handler
+    // close it (we replay popstate); force-hiding is only a last resort and never
+    // touches inline styles, so a page dialog is never permanently disabled.
+    const openPageDialog = findPageDialog(true);
+    if (openPageDialog) {
+      console.log('[NativeBridge] Page dialog already open. Replaying popstate to dismiss it.');
+      if (window.history.length > 1) dispatchPopState();
+      // If the page's own handler left the dialog open, click its cancel/close control.
+      const stillOpen = hasOpenStateMarker(openPageDialog) ||
+                        hasOpenStateMarker(openPageDialog.parentElement);
+      if (stillOpen) {
+        try {
+          const closeBtn = openPageDialog.querySelector && openPageDialog.querySelector(
+            '#cancel-exit-app-btn, #cancel-leave-btn, #cancelExitBtn, button.cancel, .cancel-btn, ' +
+            'button.close, .close, [data-dismiss], [data-close], [data-action="cancel"]'
+          );
+          if (closeBtn) {
+            closeBtn.click();
+          } else if (typeof openPageDialog.close === 'function') {
+            openPageDialog.close();
+          }
+        } catch (_) {}
+      }
+      diagState.back.htmlResponse = 'MODAL_CLOSED';
+      diagState.back.dialogState = 'closed';
+      diagState.back.nativeDecision = 'stay_open';
+      return 'MODAL_CLOSED';
+    }
+
+    // 2b. Check for genuine open NON-EXIT modal/dialog (e.g. photo lightbox, dropdown, alert) and dismiss it
+    let openNonExitModal = null;
+    const nonExitCandidates = dialogCandidates();
+    for (let i = 0; i < nonExitCandidates.length; i++) {
+      const el = nonExitCandidates[i];
+      if (!isDialogSurface(el)) continue;
+      if (!isElementShown(el, false)) continue;
+      // Exit dialogs are handled by the handshake below, never force-dismissed.
+      if (el.hasAttribute('data-exit-dialog') || el.hasAttribute('data-exit-modal') ||
+          /(^|[-_])(exit|quit)([-_]|$)/i.test(el.id || '') ||
+          /(^|[-_])(exit|quit)([-_]|$)/i.test(el.getAttribute('class') || '')) continue;
+      openNonExitModal = el;
+      break;
+    }
     if (openNonExitModal) {
       console.log('[NativeBridge] Open non-exit modal detected. Dismissing modal.');
       const closeBtn = openNonExitModal.querySelector && openNonExitModal.querySelector('.close, [data-dismiss="modal"], [data-close], button.cancel, .cancel-btn');
@@ -578,6 +761,37 @@ class NativeBridgeScript {
       diagState.back.dialogState = 'waiting';
       diagState.back.nativeDecision = 'waiting_for_user';
 
+      if (hasAndroidBridge && typeof window.AndroidBridge.onHtmlExitHandshakeStarted === 'function') {
+        window.AndroidBridge.onHtmlExitHandshakeStarted();
+      }
+      return 'HANDSHAKE_STARTED';
+    }
+
+    // 2c. The page may have opened a dialog in response to the events above even if
+    // its markup did not match the known exit-dialog selectors.
+    const eventDialog = findPageDialog(true);
+    if (eventDialog) {
+      console.log('[NativeBridge] Page opened its own dialog after back events:', eventDialog.id || eventDialog.className);
+      diagState.back.htmlResponse = 'HANDSHAKE_STARTED';
+      diagState.back.dialogState = 'waiting';
+      diagState.back.nativeDecision = 'waiting_for_user';
+      if (hasAndroidBridge && typeof window.AndroidBridge.onHtmlExitHandshakeStarted === 'function') {
+        window.AndroidBridge.onHtmlExitHandshakeStarted();
+      }
+      return 'HANDSHAKE_STARTED';
+    }
+
+    // 2d. History-guard pages: replay popstate ourselves so a cold-start back press
+    // still reaches the page's own back handler (native goBack() cannot, because
+    // Chromium skips the guard entry created without a user gesture).
+    const beforePopState = snapshotDialogCandidates();
+    dispatchPopState();
+    const popstateDialog = findPageDialog(true) || findNewlyInsertedDialog(beforePopState);
+    if (popstateDialog) {
+      console.log('[NativeBridge] Page exit dialog opened via popstate:', popstateDialog.id || popstateDialog.className);
+      diagState.back.htmlResponse = 'HANDSHAKE_STARTED';
+      diagState.back.dialogState = 'waiting';
+      diagState.back.nativeDecision = 'waiting_for_user';
       if (hasAndroidBridge && typeof window.AndroidBridge.onHtmlExitHandshakeStarted === 'function') {
         window.AndroidBridge.onHtmlExitHandshakeStarted();
       }
