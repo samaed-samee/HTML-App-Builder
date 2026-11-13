@@ -20,6 +20,7 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -75,6 +76,9 @@ public class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
     private static final String DEFAULT_START = "https://" + ASSET_HOST + "/assets/public/index.html";
 
+    /** Logcat tag shared with the Capacitor runtime, so on-device back presses are traceable. */
+    private static final String TAG = "LocalAppBuilder";
+
     /** Window in which a second back press exits while "preserve HTML exit dialog" is on. */
     private static final long BACK_EXIT_WINDOW_MS = 2000L;
 
@@ -90,17 +94,28 @@ public class MainActivity extends Activity {
           + "    if(!el||el.nodeType!==1)return false;"
           + "    var tag=(el.tagName||'').toUpperCase();"
           + "    var role=(el.getAttribute('role')||'').toLowerCase();"
-          + "    if(tag==='DIALOG'&&el.hasAttribute('open'))return true;"
-          + "    if(role==='dialog'||role==='alertdialog')return true;"
-          + "    if((el.getAttribute('aria-modal')||'').toLowerCase()==='true')return true;"
+          + "    var ariaModal=(el.getAttribute('aria-modal')||'').toLowerCase()==='true';"
           + "    var win=doc.defaultView||window;"
           + "    var s=win.getComputedStyle(el);"
           + "    if(!s)return false;"
-          + "    if(s.display==='none'||s.visibility==='hidden'||parseFloat(s.opacity)<0.05)return false;"
+          + "    if(s.display==='none'||s.visibility==='hidden')return false;"
           + "    var r=el.getBoundingClientRect();"
           + "    if(r.width<8||r.height<8)return false;"
           + "    var name=((el.id||'')+' '+(typeof el.className==='string'?el.className:'')).toLowerCase();"
-          + "    if(!/exit|quit|leave|confirm|modal|dialog|popup|overlay|backdrop|sheet|drawer/.test(name))return false;"
+          + "    var parent=el.parentElement;"
+          + "    var pname=parent?((parent.id||'')+' '+(typeof parent.className==='string'?parent.className:'')).toLowerCase():'';"
+          + "    var tokens=/\\b(show|shown|open|opened|is-open|isopen|is-visible|visible|active-modal|modal-open|modal--open)\\b/;"
+          + "    var opening=tokens.test(name)||tokens.test(pname)"
+          + "      ||el.hasAttribute('open')||(parent&&parent.hasAttribute&&parent.hasAttribute('open'));"
+          + "    if(parseFloat(s.opacity)<0.05){"
+          + "      /* Mid fade-in: the app already applied its open-state marker/class, but"
+          + "         the fade-in transition has not been painted yet (same JS task). */"
+          + "      if(!opening)return false;"
+          + "      if(s.pointerEvents==='none')return false;"
+          + "    }"
+          + "    if(tag==='DIALOG'&&el.hasAttribute('open'))return true;"
+          + "    if(role==='dialog'||role==='alertdialog'||ariaModal)return true;"
+          + "    if(!/exit|quit|leave|confirm|modal|dialog|popup|overlay|backdrop|sheet|drawer/.test(name+pname))return false;"
           + "    if(s.position==='fixed'||s.position==='absolute')return true;"
           + "    return r.width>=160&&r.height>=60;"
           + "  }"
@@ -131,7 +146,7 @@ public class MainActivity extends Activity {
           + "  }catch(e){}"
           + "  __fire('appexitrequest');"
           + "  __fire('backbutton');"
-          + "  if(before.length===0&&__snapshot().length===0){__popstate();}"
+          + "  if(__snapshot().length===0||before.length>0){__popstate();}"
           + "  var after=__snapshot();"
           + "  if(after.length>0)return 'DIALOG_OPEN';"
           + "  if(before.length>0)return 'DIALOG_CLOSED';"
@@ -360,12 +375,22 @@ public class MainActivity extends Activity {
     }
 
     private void handleBackNavigation() {
-        if (historyNavigation && webView != null && webView.canGoBack()) {
-            webView.goBack();
+        final WebView view = webView;
+        if (view == null) {
+            super.onBackPressed();
             return;
         }
-        if (preserveHtmlExitDialog && webView != null) {
+        if (preserveHtmlExitDialog) {
+            // The page owns the back gesture: ask it before touching the native
+            // history stack. Chromium silently skips same-document history entries
+            // created without a user gesture (e.g. a pushState sentinel on load),
+            // so goBack() can consume the press without any visible effect and the
+            // page's own exit dialog would never appear.
             handleHtmlExitBack();
+            return;
+        }
+        if (historyNavigation && view.canGoBack()) {
+            view.goBack();
             return;
         }
         if (nativeExitDialog) {
@@ -408,52 +433,71 @@ public class MainActivity extends Activity {
 
     /**
      * Gives the web application a chance to show its own exit dialog. If nothing
-     * happens, the first press arms a short window and the second one exits so
-     * the user is never trapped on a page without an exit handler. An open web
-     * dialog is always respected: the press closes it instead of quitting.
+     * happens, real WebView history navigation runs (when enabled); otherwise the
+     * first press arms a short window and the second one exits so the user is never
+     * trapped on a page without an exit handler. An open web dialog is always
+     * respected: the press closes it instead of quitting.
      */
     private void handleHtmlExitBack() {
         final WebView view = webView;
         if (view == null) return;
-        long now = System.currentTimeMillis();
-        if (backPressedTime != 0L && now - backPressedTime <= BACK_EXIT_WINDOW_MS) {
-            // Second press: only quit when the page is not showing a dialog.
-            backPressedTime = 0L; // also cancels a pending delayed prompt
-            view.evaluateJavascript(DIALOG_VISIBLE_JS, value -> {
-                if (value != null && value.contains("VISIBLE")) {
-                    view.evaluateJavascript(BACK_EVENT_JS, null);
-                } else if (nativeExitDialog) {
-                    showExitConfirmation();
-                } else {
-                    finish();
-                }
-            });
-            return;
-        }
-        backPressedTime = now;
-        final long stamp = now;
-        view.evaluateJavascript(BACK_EVENT_JS, value -> {
-            if (backPressedTime != stamp) return;
-            if (value != null && (value.contains("DIALOG_OPEN") || value.contains("DIALOG_CLOSED"))) {
+
+        view.evaluateJavascript(DIALOG_VISIBLE_JS, visible -> {
+            if (webView != view) return;
+            if (visible != null && visible.contains("VISIBLE")) {
+                // A dialog is already open: this press dismisses it, never quits.
+                Log.d(TAG, "Back: page dialog already open, dispatching back events to close it.");
                 backPressedTime = 0L;
+                view.evaluateJavascript(BACK_EVENT_JS, null);
                 return;
             }
-            // Some frameworks render dialogs asynchronously; re-check shortly after.
-            view.postDelayed(() -> {
-                if (webView != view || backPressedTime != stamp) return;
-                view.evaluateJavascript(DIALOG_VISIBLE_JS, later -> {
-                    if (webView != view || backPressedTime != stamp) return;
-                    if (later != null && later.contains("VISIBLE")) {
-                        backPressedTime = 0L;
-                    } else if (nativeExitDialog) {
-                        backPressedTime = 0L;
+            final boolean secondPress = backPressedTime != 0L
+                    && System.currentTimeMillis() - backPressedTime <= BACK_EXIT_WINDOW_MS;
+            // Let the page's own back handler / exit dialog answer this press first.
+            view.evaluateJavascript(BACK_EVENT_JS, value -> {
+                if (webView != view) return;
+                Log.d(TAG, "Back: page back event result " + value);
+                if (value != null && (value.contains("DIALOG_OPEN") || value.contains("DIALOG_CLOSED"))) {
+                    backPressedTime = 0L;
+                    return;
+                }
+                // The page ignored the press: real history navigation still wins.
+                if (historyNavigation && view.canGoBack()) {
+                    Log.d(TAG, "Back: page ignored the press, navigating WebView history.");
+                    backPressedTime = 0L;
+                    view.goBack();
+                    return;
+                }
+                if (secondPress) {
+                    backPressedTime = 0L;
+                    if (nativeExitDialog) {
                         showExitConfirmation();
                     } else {
-                        Toast.makeText(MainActivity.this,
-                                "Press back again to exit", Toast.LENGTH_SHORT).show();
+                        Log.d(TAG, "Back: second press with no page dialog, closing app.");
+                        finish();
                     }
-                });
-            }, 600L);
+                    return;
+                }
+                // Some frameworks render dialogs asynchronously; re-check shortly after.
+                final long stamp = System.currentTimeMillis();
+                backPressedTime = stamp;
+                view.postDelayed(() -> {
+                    if (webView != view || backPressedTime != stamp) return;
+                    view.evaluateJavascript(DIALOG_VISIBLE_JS, later -> {
+                        if (webView != view || backPressedTime != stamp) return;
+                        if (later != null && later.contains("VISIBLE")) {
+                            backPressedTime = 0L;
+                        } else if (nativeExitDialog) {
+                            backPressedTime = 0L;
+                            showExitConfirmation();
+                        } else {
+                            Log.d(TAG, "Back: no page dialog, arming exit confirmation.");
+                            Toast.makeText(MainActivity.this,
+                                    "Press back again to exit", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }, 450L);
+            });
         });
     }
 
