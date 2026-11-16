@@ -30,6 +30,7 @@ class AxmlModifier {
   static const int _resStringPoolType = 0x0001;
   static const int _resXmlStartElement = 0x0102;
   static const int _resXmlEndElement = 0x0103;
+  static const int _resXmlResourceMap = 0x0180;
 
   /// Inspects and parses metadata directly from compiled binary AndroidManifest.xml bytes.
   static AxmlMetadata readManifestMetadata(Uint8List sourceBytes) {
@@ -227,12 +228,16 @@ class AxmlModifier {
       permIndices[perm] = idx;
     }
 
-    // Ensure configChanges and screenOrientation are in the StringPool
+    // Ensure configChanges, screenOrientation and windowSoftInputMode are in
+    // the StringPool
     if (!newStrings.contains('configChanges')) {
       newStrings.add('configChanges');
     }
     if (!newStrings.contains('screenOrientation')) {
       newStrings.add('screenOrientation');
+    }
+    if (!newStrings.contains('windowSoftInputMode')) {
+      newStrings.add('windowSoftInputMode');
     }
 
     // 3. Serialize new UTF-16 StringPool
@@ -395,6 +400,7 @@ class AxmlModifier {
           final androidNsIdx = newStrings.indexOf('http://schemas.android.com/apk/res/android');
           final configChangesNameIdx = newStrings.indexOf('configChanges');
           final screenOrientationNameIdx = newStrings.indexOf('screenOrientation');
+          final windowSoftInputNameIdx = newStrings.indexOf('windowSoftInputMode');
 
           int orientVal = -1; // unspecified
           if (orientation == 'landscape') {
@@ -410,6 +416,7 @@ class AxmlModifier {
           // names outside the compiled resource map are ignored by Android.
           bool hasConfigChanges = false;
           bool hasScreenOrientation = false;
+          bool hasSoftInput = false;
           for (int a = 0; a < oldAttrCount; a++) {
             final aOffset = 16 + actAttrStart + (a * actAttrSize);
             final aNameIdx = mData.getInt32(aOffset + 4, Endian.little);
@@ -420,6 +427,10 @@ class AxmlModifier {
               hasScreenOrientation = true;
               mData.setInt32(aOffset + 8, -1, Endian.little);
               mData.setInt32(aOffset + 16, orientVal, Endian.little);
+            } else if (aName == 'windowSoftInputMode') {
+              hasSoftInput = true;
+              mData.setInt32(aOffset + 8, -1, Endian.little);
+              mData.setInt32(aOffset + 16, 0x10, Endian.little); // SOFT_INPUT_ADJUST_RESIZE
             }
           }
 
@@ -454,6 +465,23 @@ class AxmlModifier {
             addedAttrs++;
           }
 
+          // 3. windowSoftInputMode: resize (not pan) when the keyboard opens.
+          //    adjustUnspecified lets every device choose its own behaviour;
+          //    adjustResize always shrinks the window, which is exactly what
+          //    the web page's visualViewport keyboard handling expects.
+          if (!hasSoftInput && windowSoftInputNameIdx != -1 && androidNsIdx != -1) {
+            final attrData = ByteData(20);
+            attrData.setInt32(0, androidNsIdx, Endian.little);
+            attrData.setInt32(4, windowSoftInputNameIdx, Endian.little);
+            attrData.setInt32(8, -1, Endian.little); // rawValue
+            attrData.setUint16(12, 0x0008, Endian.little);
+            attrData.setUint8(14, 0x00);
+            attrData.setUint8(15, 0x10); // TYPE_INT_DEC
+            attrData.setInt32(16, 0x10, Endian.little); // SOFT_INPUT_ADJUST_RESIZE
+            newAttrBytes.add(attrData.buffer.asUint8List());
+            addedAttrs++;
+          }
+
           final newChunkTotalSize = cSize + (addedAttrs * 20);
           final updatedChunk = BytesBuilder();
           updatedChunk.add(cBytes);
@@ -482,6 +510,42 @@ class AxmlModifier {
           keepCurrentTag = true;
         } else {
           chunks.add(cBytes);
+        }
+      } else if (cType == _resXmlResourceMap) {
+        // Attribute NAMES appended to the pool are only honoured by Android
+        // when the resource map carries their android resource id — extend
+        // the map to cover the appended activity attributes (ids verified
+        // against an aapt-compiled runtime manifest).
+        const targets = <String, int>{
+          'configChanges': 0x0101001f,
+          'screenOrientation': 0x0101001e,
+          'windowSoftInputMode': 0x0101022b,
+        };
+        final cData = ByteData.sublistView(cBytes);
+        final mHdr = cData.getUint16(2, Endian.little);
+        final mSize = cData.getUint32(4, Endian.little);
+        final mapCount = (mSize - mHdr) ~/ 4;
+        final needed = <int, int>{};
+        int maxNeeded = -1;
+        targets.forEach((name, id) {
+          final idx = newStrings.indexOf(name);
+          if (idx != -1 && idx >= mapCount) {
+            needed[idx] = id;
+            if (idx > maxNeeded) maxNeeded = idx;
+          }
+        });
+        if (needed.isEmpty) {
+          chunks.add(cBytes);
+        } else {
+          final ext = BytesBuilder();
+          ext.add(cBytes.sublist(0, mHdr + mapCount * 4));
+          for (int i = mapCount; i <= maxNeeded; i++) {
+            final e = ByteData(4)..setUint32(0, needed[i] ?? 0, Endian.little);
+            ext.add(e.buffer.asUint8List());
+          }
+          final out = ext.toBytes();
+          ByteData.sublistView(out).setUint32(4, mHdr + (maxNeeded + 1) * 4, Endian.little);
+          chunks.add(out);
         }
       } else {
         chunks.add(cBytes);
