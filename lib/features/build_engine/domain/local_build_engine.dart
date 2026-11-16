@@ -405,6 +405,7 @@ class LocalBuildEngine {
                 orientation: configuration.orientation,
                 isDebug: buildType == BuildType.debugApk,
                 usesCleartextTraffic: configuration.webUrl != null && configuration.webUrl!.isNotEmpty,
+                allowBackup: configuration.allowBackup,
               );
               outputArchive.addFile(ArchiveFile(
                 isAab ? 'base/$normalizedName' : normalizedName,

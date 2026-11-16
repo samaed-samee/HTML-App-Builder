@@ -275,6 +275,9 @@ public class MainActivity extends Activity {
     private boolean historyNavigation = true;
     private boolean nativeExitDialog = false;
     private boolean preserveHtmlExitDialog = true;
+    // Security & privacy toggles — the builder defaults both to OFF.
+    private boolean thirdPartyCookies = false;
+    private boolean mixedContentAllowed = false;
     private boolean hideStatusBar = false;
     private boolean hideNavigationBar = false;
     private int statusBarColor = Color.parseColor("#212121");
@@ -518,6 +521,10 @@ public class MainActivity extends Activity {
         offlineCacheEnabled = config.optBoolean("offlineCache", true);
         historyNavigation = config.optBoolean("enableHistoryNavigation", true);
         preserveHtmlExitDialog = config.optBoolean("preserveHtmlExitDialog", true);
+        // Security & privacy: the builder injects both keys; missing keys stay
+        // OFF (safe default).
+        thirdPartyCookies = config.optBoolean("thirdPartyCookies", false);
+        mixedContentAllowed = config.optBoolean("allowMixedContent", false);
         // Invariant: preserve and material may never both be on. Both off is valid.
         nativeExitDialog = config.optBoolean("useNativeExitDialog", false) && !preserveHtmlExitDialog;
 
@@ -751,11 +758,18 @@ public class MainActivity extends Activity {
         s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        // Mixed content: OFF unless the user enabled HTTP video links. Even
+        // then Chromium still blocks mixed ACTIVE content (scripts) — only
+        // optionally-blockable media/audio/video pass.
+        s.setMixedContentMode(mixedContentAllowed
+                ? WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                : WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
-        cookies.setAcceptThirdPartyCookies(webView, true);
+        // Third-party cookies stay OFF unless the user enables them (iframe
+        // embeds like YouTube then keep their own cookies).
+        cookies.setAcceptThirdPartyCookies(webView, thirdPartyCookies);
 
         webView.setWebViewClient(new RuntimeWebViewClient());
         webView.setWebChromeClient(new RuntimeChromeClient());
@@ -873,18 +887,30 @@ public class MainActivity extends Activity {
         String path = uri.getPath();
         if (path == null || !path.startsWith("/assets/")) return null;
         String assetPath = path.substring("/assets/".length());
+        // Path-traversal guard: only plain relative asset names pass. Reject
+        // '..', any backslash, NUL bytes and absolute prefixes outright.
+        if (assetPath.isEmpty()
+                || assetPath.contains("..")
+                || assetPath.indexOf('\\') >= 0
+                || assetPath.indexOf(0) >= 0
+                || assetPath.startsWith("/")) {
+            return notFoundResponse();
+        }
         try {
             InputStream in = getAssets().open(assetPath);
             String mime = guessMime(assetPath);
-            WebResourceResponse r = new WebResourceResponse(mime, "UTF-8", in);
-            Map<String, String> headers = new HashMap<>();
-            headers.put("Access-Control-Allow-Origin", "*");
-            r.setResponseHeaders(headers);
-            return r;
+            // No Access-Control-Allow-Origin header: assets are same-origin
+            // with the virtual host, and a wildcard ACAO would let any website
+            // read them through a CORS request.
+            return new WebResourceResponse(mime, "UTF-8", in);
         } catch (Exception e) {
-            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
-                    new HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
+            return notFoundResponse();
         }
+    }
+
+    private static WebResourceResponse notFoundResponse() {
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                new HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
     }
 
     private static String guessMime(String path) {

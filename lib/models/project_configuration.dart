@@ -44,6 +44,12 @@ class ProjectConfiguration {
   final bool showLoadingBar; // default true
   final bool offlineCache; // default true
 
+  // Security & privacy toggles — every one defaults OFF. The user enables
+  // only what the app really needs.
+  final bool allowBackup; // default false (Android manifest, build time)
+  final bool thirdPartyCookies; // default false (runtime WebView)
+  final bool allowMixedContent; // default false (runtime WebView)
+
   const ProjectConfiguration({
     required this.id,
     required this.projectId,
@@ -82,6 +88,9 @@ class ProjectConfiguration {
     this.pullToRefresh = true,
     this.showLoadingBar = true,
     this.offlineCache = true,
+    this.allowBackup = false,
+    this.thirdPartyCookies = false,
+    this.allowMixedContent = false,
   });
 
   /// Material exit dialog is only usable when the HTML exit dialog is not
@@ -119,6 +128,9 @@ class ProjectConfiguration {
     bool? pullToRefresh,
     bool? showLoadingBar,
     bool? offlineCache,
+    bool? allowBackup,
+    bool? thirdPartyCookies,
+    bool? allowMixedContent,
   }) {
     return ProjectConfiguration(
       id: id ?? this.id,
@@ -150,6 +162,9 @@ class ProjectConfiguration {
       pullToRefresh: pullToRefresh ?? this.pullToRefresh,
       showLoadingBar: showLoadingBar ?? this.showLoadingBar,
       offlineCache: offlineCache ?? this.offlineCache,
+      allowBackup: allowBackup ?? this.allowBackup,
+      thirdPartyCookies: thirdPartyCookies ?? this.thirdPartyCookies,
+      allowMixedContent: allowMixedContent ?? this.allowMixedContent,
     );
   }
 
@@ -176,6 +191,9 @@ class ProjectConfiguration {
     mergedWebview['pullToRefresh'] = pullToRefresh;
     mergedWebview['showLoadingBar'] = showLoadingBar;
     mergedWebview['offlineCache'] = offlineCache;
+    mergedWebview['allowBackup'] = allowBackup;
+    mergedWebview['thirdPartyCookies'] = thirdPartyCookies;
+    mergedWebview['allowMixedContent'] = allowMixedContent;
 
     return {
       'id': id,
@@ -212,6 +230,9 @@ class ProjectConfiguration {
       'pullToRefresh': pullToRefresh,
       'showLoadingBar': showLoadingBar,
       'offlineCache': offlineCache,
+      'allowBackup': allowBackup,
+      'thirdPartyCookies': thirdPartyCookies,
+      'allowMixedContent': allowMixedContent,
       'approvedPermissions': approvedPermissions,
     };
   }
@@ -247,6 +268,11 @@ class ProjectConfiguration {
     final pullToRefresh = settings['pullToRefresh'] as bool? ?? true;
     final showLoadingBar = settings['showLoadingBar'] as bool? ?? true;
     final offlineCache = settings['offlineCache'] as bool? ?? true;
+    // Security & privacy toggles: always default OFF. Old saved configs
+    // without these keys stay safe too.
+    final allowBackup = settings['allowBackup'] as bool? ?? false;
+    final thirdPartyCookies = settings['thirdPartyCookies'] as bool? ?? false;
+    final allowMixedContent = settings['allowMixedContent'] as bool? ?? false;
 
     List<String> approvedPerms = const [
       'android.permission.INTERNET',
@@ -296,6 +322,9 @@ class ProjectConfiguration {
       pullToRefresh: pullToRefresh,
       showLoadingBar: showLoadingBar,
       offlineCache: offlineCache,
+      allowBackup: allowBackup,
+      thirdPartyCookies: thirdPartyCookies,
+      allowMixedContent: allowMixedContent,
     );
   }
 }

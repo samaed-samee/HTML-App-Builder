@@ -61,6 +61,11 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
   bool _showLoadingBar = true;
   bool _offlineCache = true;
 
+  // Security & privacy — all three default OFF.
+  bool _allowBackup = false;
+  bool _thirdPartyCookies = false;
+  bool _allowMixedContent = false;
+
   /// Website-only options (pull-to-refresh, loading bar, offline cache) are
   /// shown only for Website URL projects, not File/ZIP imports.
   bool get _isWebsiteProject => (_webUrl ?? '').trim().isNotEmpty;
@@ -135,6 +140,9 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
           _pullToRefresh = config.pullToRefresh;
           _showLoadingBar = config.showLoadingBar;
           _offlineCache = config.offlineCache;
+          _allowBackup = config.allowBackup;
+          _thirdPartyCookies = config.thirdPartyCookies;
+          _allowMixedContent = config.allowMixedContent;
           _statusBarColorController.text = config.statusBarColor;
           _navigationBarColorController.text = config.navigationBarColor;
           _approvedPermissions =
@@ -237,6 +245,9 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
         pullToRefresh: _pullToRefresh,
         showLoadingBar: _showLoadingBar,
         offlineCache: _offlineCache,
+        allowBackup: _allowBackup,
+        thirdPartyCookies: _thirdPartyCookies,
+        allowMixedContent: _allowMixedContent,
       );
 
       await repo.updateConfiguration(updatedConfig);
@@ -756,6 +767,64 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
           ),
           const SizedBox(height: 16),
         ],
+        // Security & privacy — visible for every project type; all three
+        // default OFF, enable on demand.
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.security_rounded, color: AppTheme.primaryAccent(context), size: 24),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Security & Privacy',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _isWebsiteProject
+                      ? 'All three stay OFF by default — enable only what your app really needs.'
+                      : 'ZIP builds block third-party cookies and mixed content permanently (secure by default). Only Cloud Backup is optional.',
+                  style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
+                ),
+                const SizedBox(height: 16),
+                SwitchListTile(
+                  title: const Text('Cloud Backup'),
+                  subtitle: const Text('App data (preferences, web storage) joins Android device backups.'),
+                  value: _allowBackup,
+                  onChanged: (val) => setState(() => _allowBackup = val),
+                ),
+                // Third-party cookies & mixed content are runtime WebView
+                // settings of the website runtime — ZIP builds have no such
+                // switch (the bare runtime blocks both permanently).
+                if (_isWebsiteProject) ...[
+                  const Divider(),
+                  SwitchListTile(
+                    title: const Text('Third-Party Cookies'),
+                    subtitle: const Text('Allows embedded frames (e.g. YouTube) to use their own cookies.'),
+                    value: _thirdPartyCookies,
+                    onChanged: (val) => setState(() => _thirdPartyCookies = val),
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    title: const Text('HTTP Video Links (Mixed Content)'),
+                    subtitle: const Text('Lets http:// video/audio links play on the secure origin. Keep OFF unless you paste HTTP links.'),
+                    value: _allowMixedContent,
+                    onChanged: (val) => setState(() => _allowMixedContent = val),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         // Permission Prompting Option Card
         Card(
           child: Padding(

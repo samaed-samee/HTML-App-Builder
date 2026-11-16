@@ -161,6 +161,7 @@ class AxmlModifier {
     String orientation = 'unspecified',
     bool isDebug = false,
     bool usesCleartextTraffic = false,
+    bool allowBackup = false,
   }) {
     final byteData = ByteData.sublistView(sourceBytes);
     final headerSize = byteData.getUint16(2, Endian.little);
@@ -238,6 +239,17 @@ class AxmlModifier {
     }
     if (!newStrings.contains('windowSoftInputMode')) {
       newStrings.add('windowSoftInputMode');
+    }
+    // Application-level attributes may be INJECTED when a template does not
+    // declare them (e.g. the bare ZIP runtime has no allowBackup attribute).
+    // Their pool strings must exist BEFORE the resource-map chunk is processed
+    // — the resource map maps pool index -> android resource id, and without
+    // that id Android silently ignores the injected attribute.
+    if (!newStrings.contains('usesCleartextTraffic')) {
+      newStrings.add('usesCleartextTraffic');
+    }
+    if (!newStrings.contains('allowBackup')) {
+      newStrings.add('allowBackup');
     }
 
     // 3. Serialize new UTF-16 StringPool
@@ -339,14 +351,17 @@ class AxmlModifier {
             keepCurrentTag = false;
           }
         } else if (tagName == 'application') {
-          // Adjust debuggable attribute: false (0x0) for signed/release, true (0xffffffff) for debug
-          // Also set usesCleartextTraffic when needed (URL-based web apps with http:// sites)
+          // Adjust debuggable attribute: false (0x0) for signed/release, true (0xffffffff) for debug.
+          // Also set usesCleartextTraffic (URL-based web apps with http:// sites) and
+          // allowBackup (cloud backup toggle) — attributes missing from the
+          // template are injected further down.
           final appData = ByteData.sublistView(cBytes);
           final attrStart = appData.getUint16(24, Endian.little);
           final attrSize = appData.getUint16(26, Endian.little);
           final attrCount = appData.getUint16(28, Endian.little);
 
           bool cleartextAttrFound = false;
+          bool backupAttrFound = false;
           for (int a = 0; a < attrCount; a++) {
             final aOffset = 16 + attrStart + (a * attrSize);
             final aNameIdx = appData.getInt32(aOffset + 4, Endian.little);
@@ -357,37 +372,62 @@ class AxmlModifier {
             } else if (aName == 'usesCleartextTraffic') {
               cleartextAttrFound = true;
               appData.setUint32(aOffset + 16, usesCleartextTraffic ? 0xffffffff : 0x00000000, Endian.little);
+            } else if (aName == 'allowBackup') {
+              // Security & privacy toggle: cloud backup joins only when the
+              // user enables it. Templates that declare the attribute are
+              // rewritten in place.
+              backupAttrFound = true;
+              appData.setUint32(aOffset + 16, allowBackup ? 0xffffffff : 0x00000000, Endian.little);
             }
           }
 
-          // If usesCleartextTraffic attr doesn't exist in template but we need it, inject it
-          if (usesCleartextTraffic && !cleartextAttrFound) {
-            final androidNsIdx = newStrings.indexOf('http://schemas.android.com/apk/res/android');
-            if (!newStrings.contains('usesCleartextTraffic')) {
-              newStrings.add('usesCleartextTraffic');
-            }
+          // Inject missing application attributes. ALL pending injections are
+          // combined into ONE chunk rebuild — appending twice would leave the
+          // declared attribute count/size inconsistent.
+          final androidNsIdx = newStrings.indexOf('http://schemas.android.com/apk/res/android');
+          final pending = <List<int>>[]; // [nameIndex, dataType, value]
+          if (usesCleartextTraffic && !cleartextAttrFound && androidNsIdx != -1) {
             final cleartextNameIdx = newStrings.indexOf('usesCleartextTraffic');
-            if (androidNsIdx != -1 && cleartextNameIdx != -1) {
+            if (cleartextNameIdx != -1) {
+              pending.add([cleartextNameIdx, 0x12, 0xffffffff]); // TYPE_INT_BOOLEAN, true
+            }
+          }
+          if (!backupAttrFound && androidNsIdx != -1) {
+            final backupNameIdx = newStrings.indexOf('allowBackup');
+            if (backupNameIdx != -1) {
+              // Inject ALWAYS when absent: Android's framework default for a
+              // missing allowBackup is TRUE, and this toggle defaults OFF.
+              pending.add([backupNameIdx, 0x12, allowBackup ? 0xffffffff : 0x00000000]);
+            }
+          }
+          if (pending.isNotEmpty) {
+            final newAttrBytes = BytesBuilder();
+            for (final p in pending) {
               final newAttr = ByteData(20);
               newAttr.setInt32(0, androidNsIdx, Endian.little);
-              newAttr.setInt32(4, cleartextNameIdx, Endian.little);
+              newAttr.setInt32(4, p[0], Endian.little);
               newAttr.setInt32(8, -1, Endian.little);
               newAttr.setUint16(12, 0x0008, Endian.little);
               newAttr.setUint8(14, 0x00);
-              newAttr.setUint8(15, 0x12); // TYPE_INT_BOOLEAN
-              newAttr.setUint32(16, 0xffffffff, Endian.little); // true
-              final newChunkSize = cBytes.length + 20;
-              final newChunk = BytesBuilder();
-              newChunk.add(cBytes);
-              newChunk.add(newAttr.buffer.asUint8List());
-              final newChunkBytes = newChunk.toBytes();
-              final newView = ByteData.sublistView(newChunkBytes);
-              newView.setUint32(4, newChunkSize, Endian.little);
-              newView.setUint16(28, attrCount + 1, Endian.little);
-              keepCurrentTag = true;
-              chunks.add(newChunkBytes);
-              continue;
+              newAttr.setUint8(15, p[1]);
+              newAttr.setUint32(16, p[2], Endian.little);
+              newAttrBytes.add(newAttr.buffer.asUint8List());
             }
+            final newChunkSize = cBytes.length + (pending.length * 20);
+            final newChunk = BytesBuilder();
+            newChunk.add(cBytes);
+            newChunk.add(newAttrBytes.toBytes());
+            final newChunkBytes = newChunk.toBytes();
+            final newView = ByteData.sublistView(newChunkBytes);
+            newView.setUint32(4, newChunkSize, Endian.little);
+            newView.setUint16(28, attrCount + pending.length, Endian.little);
+            keepCurrentTag = true;
+            chunks.add(newChunkBytes);
+            // Advance past the original chunk BEFORE continuing: a bare
+            // `continue` skips the loop's readOffset increment at the bottom
+            // and spins forever (ZIP builds then hang at the manifest step).
+            readOffset += cSize;
+            continue;
           }
           keepCurrentTag = true;
           chunks.add(cBytes);
@@ -520,6 +560,10 @@ class AxmlModifier {
           'configChanges': 0x0101001f,
           'screenOrientation': 0x0101001e,
           'windowSoftInputMode': 0x0101022b,
+          // usesCleartextTraffic: the id the framework/aapt actually assigns
+          // (verified against the compiled website template's resource map).
+          'usesCleartextTraffic': 0x010104ec,
+          'allowBackup': 0x01010280,
         };
         final cData = ByteData.sublistView(cBytes);
         final mHdr = cData.getUint16(2, Endian.little);

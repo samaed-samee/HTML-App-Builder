@@ -58,6 +58,11 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
   bool _showLoadingBar = true;
   bool _offlineCache = true;
 
+  // Security & privacy — all three default OFF.
+  bool _allowBackup = false;
+  bool _thirdPartyCookies = false;
+  bool _allowMixedContent = false;
+
   /// Website-only options (pull-to-refresh, loading bar, offline cache) are
   /// shown only for Website URL projects, not File/ZIP imports.
   bool get _isWebsiteProject => (_webUrl ?? '').trim().isNotEmpty;
@@ -119,6 +124,9 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
           _pullToRefresh = config.pullToRefresh;
           _showLoadingBar = config.showLoadingBar;
           _offlineCache = config.offlineCache;
+          _allowBackup = config.allowBackup;
+          _thirdPartyCookies = config.thirdPartyCookies;
+          _allowMixedContent = config.allowMixedContent;
           _statusBarColorController.text = config.statusBarColor;
           _navigationBarColorController.text = config.navigationBarColor;
           _approvedPermissions = config.approvedPermissions.isNotEmpty ? config.approvedPermissions : perms;
@@ -256,6 +264,9 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
       pullToRefresh: _pullToRefresh,
       showLoadingBar: _showLoadingBar,
       offlineCache: _offlineCache,
+      allowBackup: _allowBackup,
+      thirdPartyCookies: _thirdPartyCookies,
+      allowMixedContent: _allowMixedContent,
     );
 
     await repo.updateConfiguration(updatedConfig);
@@ -1430,6 +1441,38 @@ class _ProjectCustomizationDialogState extends ConsumerState<ProjectCustomizatio
                         subtitle: const Text('Loads cached pages when offline and falls back to native retry screen.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
                         value: _offlineCache,
                         onChanged: (val) => setState(() => _offlineCache = val),
+                      ),
+                    ],
+                    // Security & privacy — Cloud Backup shows for every
+                    // project type; cookies/mixed content are website-build
+                    // options only (ZIP builds block both permanently).
+                    const Divider(height: 16),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Cloud Backup', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                      subtitle: const Text('App data (preferences, web storage) joins Android device backups.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
+                      value: _allowBackup,
+                      onChanged: (val) => setState(() => _allowBackup = val),
+                    ),
+                    if (_isWebsiteProject) ...[
+                      const Divider(height: 16),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Third-Party Cookies', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                        subtitle: const Text('Allows embedded frames (e.g. YouTube) to use their own cookies.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
+                        value: _thirdPartyCookies,
+                        onChanged: (val) => setState(() => _thirdPartyCookies = val),
+                      ),
+                      const Divider(height: 16),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('HTTP Video Links (Mixed Content)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                        subtitle: const Text('Lets http:// video/audio links play on the secure origin. Keep OFF unless you paste HTTP links.', style: TextStyle(fontSize: 11, color: AppTheme.mutedText)),
+                        value: _allowMixedContent,
+                        onChanged: (val) => setState(() => _allowMixedContent = val),
                       ),
                     ],
                   ],
