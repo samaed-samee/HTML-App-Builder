@@ -1524,6 +1524,69 @@ class NativeBridgeScript {
     }
   });
 
+  // 14. FULLSCREEN VIDEO & SCREEN ORIENTATION POLYFILL
+  (function() {
+    const bridge = window.__LocalBuilderOrientation;
+    if (!bridge) return;
+    try {
+      if (typeof window.screen === 'object' && window.screen !== null && window.screen.orientation) {
+        const so = window.screen.orientation;
+        const origLock = typeof so.lock === 'function' ? so.lock.bind(so) : null;
+        const origUnlock = typeof so.unlock === 'function' ? so.unlock.bind(so) : null;
+        if (typeof bridge.lock === 'function') {
+          try {
+            so.lock = function(orientation) {
+              try {
+                bridge.lock(String(orientation || 'landscape'));
+                return Promise.resolve();
+              } catch (e) {
+                return origLock ? origLock(orientation) : Promise.reject(e);
+              }
+            };
+            so.unlock = function() {
+              try {
+                bridge.unlock();
+              } catch (e) {
+                if (origUnlock) origUnlock();
+              }
+            };
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+
+    function detectVideoOrientation(el) {
+      try {
+        let v = null;
+        if (el && el.tagName && el.tagName.toUpperCase() === 'VIDEO') {
+          v = el;
+        } else if (el && el.querySelector) {
+          v = el.querySelector('video');
+        }
+        if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+          return v.videoHeight > v.videoWidth ? 'portrait' : 'landscape';
+        }
+      } catch (_) {}
+      return 'landscape';
+    }
+
+    ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen'].forEach(function(fn) {
+      try {
+        const orig = Element.prototype[fn];
+        if (typeof orig === 'function') {
+          Element.prototype[fn] = function() {
+            try {
+              if (typeof bridge.setFullscreenHint === 'function') {
+                bridge.setFullscreenHint(detectVideoOrientation(this));
+              }
+            } catch (_) {}
+            return orig.apply(this, arguments);
+          };
+        }
+      } catch (_) {}
+    });
+  })();
+
   console.log('[NativeBridge] Native Feature Bridge ready.');
 })();
 ''';
