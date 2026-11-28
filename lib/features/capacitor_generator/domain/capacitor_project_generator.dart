@@ -371,8 +371,10 @@ public class MainActivity extends BridgeActivity {
             final boolean finalIsTransparent = isTransparentStatus;
             ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
                 Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
                 int topPadding = (finalHideStatus || finalIsTransparent) ? 0 : insets.top;
-                int bottomPadding = finalHideNav ? 0 : insets.bottom;
+                int navBottom = finalHideNav ? 0 : insets.bottom;
+                int bottomPadding = Math.max(navBottom, imeInsets.bottom);
                 v.setPadding(insets.left, topPadding, insets.right, bottomPadding);
                 return windowInsets;
             });
@@ -658,6 +660,7 @@ $featuresBuffer
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBar"
             android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             $orientationAttr
             android:exported="true">
 
