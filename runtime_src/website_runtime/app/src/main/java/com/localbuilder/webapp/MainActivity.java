@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -20,6 +22,7 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -194,6 +197,18 @@ public class MainActivity extends Activity {
           + "  document.addEventListener('appexitcancel',cancelExit);"
           + "  document.addEventListener('click',function(e){"
           + "    try{"
+          + "      var t=e.target;"
+          + "      while(t&&t!==document.body){"
+          + "        if(t.id==='source-camera-btn'||t.id==='camera-capture-input'||(t.getAttribute&&t.hasAttribute('capture'))){"
+          + "          try{if(window.__LocalBuilderNative&&window.__LocalBuilderNative.setCaptureMode)window.__LocalBuilderNative.setCaptureMode();}catch(_){}"
+          + "          break;"
+          + "        }"
+          + "        t=t.parentElement;"
+          + "      }"
+          + "    }catch(err){}"
+          + "  },true);"
+          + "  document.addEventListener('click',function(e){"
+          + "    try{"
           + "      var t=e.target;if(!t||!t.closest)return;"
           + "      var btn=t.closest('button,a,[role=\"button\"],input[type=\"button\"],input[type=\"submit\"]');"
           + "      if(!btn||!btn.closest)return;"
@@ -267,6 +282,7 @@ public class MainActivity extends Activity {
     private static final int REQ_WEB_PERMS = 101;
     private static final int REQ_GEO_PERMS = 102;
     private static final int REQ_FILE_CHOOSER = 103;
+    private static final int REQ_CAMERA_CAPTURE_PERM = 104;
 
     private JSONObject config = new JSONObject();
     private boolean pullToRefreshEnabled = true;
@@ -307,6 +323,10 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback pendingGeoCallback;
     private String pendingGeoOrigin;
     private ValueCallback<Uri[]> fileCallback;
+    private Uri cameraCaptureUri;
+    private boolean pendingCameraCaptureVideo = false;
+    private WebChromeClient.FileChooserParams pendingFileChooserParams;
+    private volatile long explicitCaptureTimestamp = 0L;
 
     private ConnectivityManager.NetworkCallback networkCallback;
 
@@ -431,6 +451,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void exitApp() {
             runOnUiThread(() -> finish());
+        }
+
+        @JavascriptInterface
+        public void setCaptureMode() {
+            explicitCaptureTimestamp = System.currentTimeMillis();
         }
     }
 
@@ -1070,21 +1095,45 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-            if (fileCallback != null) {
-                fileCallback.onReceiveValue(null);
-            }
+            cancelPendingFileChooser();
             fileCallback = callback;
-            try {
-                Intent intent = params.createIntent();
-                if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
-                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+
+            boolean explicitCapture = (System.currentTimeMillis() - explicitCaptureTimestamp) <= 2500L;
+            explicitCaptureTimestamp = 0L;
+            boolean captureRequested = (params != null && params.isCaptureEnabled()) || explicitCapture;
+
+            boolean wantsVideo = false;
+            boolean wantsImage = false;
+            boolean isWildcard = params == null || params.getAcceptTypes() == null || params.getAcceptTypes().length == 0;
+            if (params != null && params.getAcceptTypes() != null) {
+                for (String type : params.getAcceptTypes()) {
+                    if (type == null) continue;
+                    String lower = type.trim().toLowerCase();
+                    if (lower.isEmpty() || "*/*".equals(lower)) {
+                        isWildcard = true;
+                    } else if (lower.contains("video/") || ".mp4".equals(lower) || ".mov".equals(lower) || ".webm".equals(lower)) {
+                        wantsVideo = true;
+                    } else if (lower.contains("image/") || ".jpg".equals(lower) || ".jpeg".equals(lower) || ".png".equals(lower) || ".webp".equals(lower)) {
+                        wantsImage = true;
+                    }
                 }
-                startActivityForResult(intent, REQ_FILE_CHOOSER);
-                return true;
-            } catch (Exception e) {
-                fileCallback = null;
-                return false;
             }
+            boolean isVideoCapture = wantsVideo && !wantsImage;
+
+            if (captureRequested) {
+                if (declaredPermissions().contains(Manifest.permission.CAMERA)
+                        && !hasPermission(Manifest.permission.CAMERA)) {
+                    pendingCameraCaptureVideo = isVideoCapture;
+                    pendingFileChooserParams = params;
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_CAPTURE_PERM);
+                    return true;
+                }
+                if (launchCameraCapture(isVideoCapture)) {
+                    return true;
+                }
+            }
+
+            return launchFilePicker(params, wantsImage || isWildcard);
         }
     }
 
@@ -1230,6 +1279,109 @@ public class MainActivity extends Activity {
             pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
             pendingGeoCallback = null;
             pendingGeoOrigin = null;
+        } else if (requestCode == REQ_CAMERA_CAPTURE_PERM && fileCallback != null) {
+            WebChromeClient.FileChooserParams params = pendingFileChooserParams;
+            boolean isVideo = pendingCameraCaptureVideo;
+            pendingFileChooserParams = null;
+            pendingCameraCaptureVideo = false;
+            boolean launched = hasPermission(Manifest.permission.CAMERA) && launchCameraCapture(isVideo);
+            if (!launched && !launchFilePicker(params, false)) {
+                cancelPendingFileChooser();
+            }
+        }
+    }
+
+    private void cancelPendingFileChooser() {
+        deleteUnusedCameraUri(null);
+        if (fileCallback != null) {
+            fileCallback.onReceiveValue(null);
+            fileCallback = null;
+        }
+        pendingFileChooserParams = null;
+        pendingCameraCaptureVideo = false;
+    }
+
+    private void deleteUnusedCameraUri(Uri usedUri) {
+        if (cameraCaptureUri != null && !cameraCaptureUri.equals(usedUri)) {
+            try {
+                getContentResolver().delete(cameraCaptureUri, null, null);
+            } catch (Exception ignored) {
+            }
+        }
+        cameraCaptureUri = null;
+    }
+
+    private Intent buildCameraCaptureIntent(boolean isVideo) {
+        Intent captureIntent = new Intent(isVideo ? MediaStore.ACTION_VIDEO_CAPTURE : MediaStore.ACTION_IMAGE_CAPTURE);
+        deleteUnusedCameraUri(null);
+        try {
+            ContentValues values = new ContentValues();
+            long now = System.currentTimeMillis();
+            if (isVideo) {
+                values.put(MediaStore.Video.Media.DISPLAY_NAME, "VID_" + now + ".mp4");
+                values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                cameraCaptureUri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+            } else {
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_" + now + ".jpg");
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                cameraCaptureUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            }
+            if (cameraCaptureUri != null) {
+                captureIntent.putExtra(MediaStore.EXTRA_OUTPUT, cameraCaptureUri);
+                captureIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (Build.VERSION.SDK_INT >= 16) {
+                    captureIntent.setClipData(ClipData.newRawUri("", cameraCaptureUri));
+                }
+            }
+        } catch (Exception ignored) {
+            cameraCaptureUri = null;
+        }
+        return captureIntent;
+    }
+
+    private boolean launchCameraCapture(boolean isVideo) {
+        try {
+            Intent captureIntent = buildCameraCaptureIntent(isVideo);
+            if (captureIntent.resolveActivity(getPackageManager()) != null) {
+                startActivityForResult(captureIntent, REQ_FILE_CHOOSER);
+                return true;
+            }
+            deleteUnusedCameraUri(null);
+            return false;
+        } catch (Exception e) {
+            deleteUnusedCameraUri(null);
+            return false;
+        }
+    }
+
+    private boolean launchFilePicker(WebChromeClient.FileChooserParams params, boolean includeCameraOption) {
+        try {
+            Intent contentIntent = params != null
+                    ? params.createIntent()
+                    : new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            if (params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                contentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            }
+
+            Intent targetIntent = contentIntent;
+            if (includeCameraOption
+                    && (!declaredPermissions().contains(Manifest.permission.CAMERA)
+                    || hasPermission(Manifest.permission.CAMERA))) {
+                Intent captureIntent = buildCameraCaptureIntent(false);
+                if (captureIntent.resolveActivity(getPackageManager()) != null) {
+                    Intent chooser = Intent.createChooser(contentIntent, "Select or Capture");
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{captureIntent});
+                    targetIntent = chooser;
+                } else {
+                    deleteUnusedCameraUri(null);
+                }
+            }
+            startActivityForResult(targetIntent, REQ_FILE_CHOOSER);
+            return true;
+        } catch (Exception e) {
+            deleteUnusedCameraUri(null);
+            fileCallback = null;
+            return false;
         }
     }
 
@@ -1238,15 +1390,36 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_FILE_CHOOSER || fileCallback == null) return;
         Uri[] result = null;
-        if (resultCode == RESULT_OK && data != null) {
-            if (data.getClipData() != null) {
+        Uri usedCameraUri = null;
+        if (resultCode == RESULT_OK) {
+            if (data != null && data.getClipData() != null) {
                 int count = data.getClipData().getItemCount();
                 result = new Uri[count];
                 for (int i = 0; i < count; i++) result[i] = data.getClipData().getItemAt(i).getUri();
-            } else if (data.getData() != null) {
-                result = new Uri[]{data.getData()};
+            } else if (data != null && data.getData() != null) {
+                usedCameraUri = data.getData();
+                result = new Uri[]{usedCameraUri};
+            } else if (cameraCaptureUri != null) {
+                usedCameraUri = cameraCaptureUri;
+                result = new Uri[]{usedCameraUri};
+            } else if (data != null && data.getExtras() != null && data.getExtras().get("data") instanceof Bitmap) {
+                try {
+                    Bitmap bmp = (Bitmap) data.getExtras().get("data");
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_" + System.currentTimeMillis() + ".jpg");
+                    values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                    Uri inserted = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                    if (inserted != null) {
+                        try (java.io.OutputStream os = getContentResolver().openOutputStream(inserted)) {
+                            if (os != null) bmp.compress(Bitmap.CompressFormat.JPEG, 95, os);
+                        }
+                        result = new Uri[]{inserted};
+                    }
+                } catch (Exception ignored) {
+                }
             }
         }
+        deleteUnusedCameraUri(usedCameraUri);
         fileCallback.onReceiveValue(result);
         fileCallback = null;
     }
