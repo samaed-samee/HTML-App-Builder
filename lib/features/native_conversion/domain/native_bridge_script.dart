@@ -838,15 +838,18 @@ class NativeBridgeScript {
       return Promise.resolve(true);
     }
     return new Promise((resolve) => {
+      let settled = false;
       let timeoutId;
-      const handler = () => {
+      const finish = () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timeoutId);
+        document.removeEventListener('permissionsupdated', finish);
         resolve(window.AndroidBridge.isPermissionGranted(feature));
       };
-      timeoutId = setTimeout(() => {
-        resolve(window.AndroidBridge.isPermissionGranted(feature));
-      }, 5000);
-      window.NativeApp.permissionCallbacks.push(handler);
+      timeoutId = setTimeout(finish, 5000);
+      window.NativeApp.permissionCallbacks.push(finish);
+      document.addEventListener('permissionsupdated', finish, { once: true });
       if (typeof window.AndroidBridge.requestFeaturePermission === 'function') {
         window.AndroidBridge.requestFeaturePermission(feature);
       }
@@ -1512,11 +1515,6 @@ class NativeBridgeScript {
     requestPermission: function(feature) {
       if (hasAndroidBridge && typeof window.AndroidBridge.requestFeaturePermission === 'function') {
         window.AndroidBridge.requestFeaturePermission(String(feature));
-      }
-    },
-    onPermissionChanged: function() {
-      if (typeof window.NativeApp.onPermissionChanged === 'function') {
-        window.NativeApp.onPermissionChanged();
       }
     },
     getDiagnostics: function() {
