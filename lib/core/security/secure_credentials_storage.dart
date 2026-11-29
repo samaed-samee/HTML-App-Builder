@@ -1,10 +1,9 @@
 import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import '../config/ai_config.dart';
 
 /// Secure storage service using Android Keystore / encrypted preferences.
 ///
-/// Ensures private tokens and keystore passwords are never stored in plain text.
+/// Ensures keystore passwords are never stored in plain text.
 /// Includes resilient in-memory fallback for headless test environments.
 class SecureCredentialsStorage {
   final FlutterSecureStorage _storage;
@@ -15,42 +14,6 @@ class SecureCredentialsStorage {
             const FlutterSecureStorage(
               aOptions: AndroidOptions(),
             );
-
-  /// Retrieves the optional G4F Gemini API / Cake token.
-  Future<String?> getAiToken() async {
-    try {
-      final val = await _storage.read(key: AIConfig.secureStorageTokenKey);
-      if (val != null && val.isNotEmpty) return val;
-      final legacy = await _storage.read(key: 'g4f_nemotron_ai_token');
-      if (legacy != null && legacy.isNotEmpty) return legacy;
-    } catch (_) {}
-    return _inMemoryFallback[AIConfig.secureStorageTokenKey] ??
-        _inMemoryFallback['g4f_nemotron_ai_token'];
-  }
-
-  /// Saves the optional G4F NVIDIA Nemotron API / Cake token.
-  Future<void> saveAiToken(String token) async {
-    final trimmed = token.trim();
-    if (trimmed.isEmpty) {
-      await clearAiToken();
-    } else {
-      _inMemoryFallback[AIConfig.secureStorageTokenKey] = trimmed;
-      try {
-        await _storage.write(
-          key: AIConfig.secureStorageTokenKey,
-          value: trimmed,
-        );
-      } catch (_) {}
-    }
-  }
-
-  /// Removes the stored AI token, returning to anonymous mode.
-  Future<void> clearAiToken() async {
-    _inMemoryFallback.remove(AIConfig.secureStorageTokenKey);
-    try {
-      await _storage.delete(key: AIConfig.secureStorageTokenKey);
-    } catch (_) {}
-  }
 
   /// Securely stores a Keystore password.
   Future<void> saveKeystorePassword(String alias, String password) async {

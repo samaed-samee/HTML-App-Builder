@@ -24,7 +24,6 @@ class PermissionAiRepository {
   final AnalysisCache _analysisCache;
 
   PermissionAiRepository({
-    dynamic apiClient,
     AnalysisCache? analysisCache,
   }) : _analysisCache = analysisCache ?? AnalysisCache();
 

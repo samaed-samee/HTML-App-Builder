@@ -4,10 +4,10 @@ import '../../../core/database/app_database.dart';
 import '../../../core/database/tables.dart';
 import '../domain/permission_analysis.dart';
 
-/// Manages caching of AI and deterministic permission analyses in SQLite.
+/// Manages caching of deterministic permission analyses in SQLite.
 class AnalysisCache {
   final AppDatabase _appDatabase;
-  static const String currentAnalyzerVersion = 'nemotron-3-550b-v1';
+  static const String currentAnalyzerVersion = 'deterministic-v1';
 
   AnalysisCache({AppDatabase? appDatabase})
       : _appDatabase = appDatabase ?? AppDatabase();
@@ -29,7 +29,7 @@ class AnalysisCache {
       final jsonMap = jsonDecode(jsonStr) as Map<String, dynamic>;
       return PermissionAnalysisReport.fromJson(
         jsonMap,
-        isFromAi: true,
+        isFromAi: false,
         projectHash: projectHash,
       );
     } catch (_) {
