@@ -44,6 +44,9 @@ class ProjectConfiguration {
   final bool showLoadingBar; // default true
   final bool offlineCache; // default true
 
+  // Universal video player slide gestures (left = brightness, right = volume)
+  final bool enableVideoGestures; // default true
+
   // Security & privacy toggles — every one defaults OFF. The user enables
   // only what the app really needs.
   final bool allowBackup; // default false (Android manifest, build time)
@@ -88,6 +91,7 @@ class ProjectConfiguration {
     this.pullToRefresh = true,
     this.showLoadingBar = true,
     this.offlineCache = true,
+    this.enableVideoGestures = true,
     this.allowBackup = false,
     this.thirdPartyCookies = false,
     this.allowMixedContent = false,
@@ -128,6 +132,7 @@ class ProjectConfiguration {
     bool? pullToRefresh,
     bool? showLoadingBar,
     bool? offlineCache,
+    bool? enableVideoGestures,
     bool? allowBackup,
     bool? thirdPartyCookies,
     bool? allowMixedContent,
@@ -162,6 +167,7 @@ class ProjectConfiguration {
       pullToRefresh: pullToRefresh ?? this.pullToRefresh,
       showLoadingBar: showLoadingBar ?? this.showLoadingBar,
       offlineCache: offlineCache ?? this.offlineCache,
+      enableVideoGestures: enableVideoGestures ?? this.enableVideoGestures,
       allowBackup: allowBackup ?? this.allowBackup,
       thirdPartyCookies: thirdPartyCookies ?? this.thirdPartyCookies,
       allowMixedContent: allowMixedContent ?? this.allowMixedContent,
@@ -191,6 +197,7 @@ class ProjectConfiguration {
     mergedWebview['pullToRefresh'] = pullToRefresh;
     mergedWebview['showLoadingBar'] = showLoadingBar;
     mergedWebview['offlineCache'] = offlineCache;
+    mergedWebview['enableVideoGestures'] = enableVideoGestures;
     mergedWebview['allowBackup'] = allowBackup;
     mergedWebview['thirdPartyCookies'] = thirdPartyCookies;
     mergedWebview['allowMixedContent'] = allowMixedContent;
@@ -230,6 +237,7 @@ class ProjectConfiguration {
       'pullToRefresh': pullToRefresh,
       'showLoadingBar': showLoadingBar,
       'offlineCache': offlineCache,
+      'enableVideoGestures': enableVideoGestures,
       'allowBackup': allowBackup,
       'thirdPartyCookies': thirdPartyCookies,
       'allowMixedContent': allowMixedContent,
@@ -268,6 +276,7 @@ class ProjectConfiguration {
     final pullToRefresh = settings['pullToRefresh'] as bool? ?? true;
     final showLoadingBar = settings['showLoadingBar'] as bool? ?? true;
     final offlineCache = settings['offlineCache'] as bool? ?? true;
+    final enableVideoGestures = settings['enableVideoGestures'] as bool? ?? true;
     // Security & privacy toggles: always default OFF. Old saved configs
     // without these keys stay safe too.
     final allowBackup = settings['allowBackup'] as bool? ?? false;
@@ -322,6 +331,7 @@ class ProjectConfiguration {
       pullToRefresh: pullToRefresh,
       showLoadingBar: showLoadingBar,
       offlineCache: offlineCache,
+      enableVideoGestures: enableVideoGestures,
       allowBackup: allowBackup,
       thirdPartyCookies: thirdPartyCookies,
       allowMixedContent: allowMixedContent,

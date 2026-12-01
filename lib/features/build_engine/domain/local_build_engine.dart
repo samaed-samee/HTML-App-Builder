@@ -172,9 +172,10 @@ class LocalBuildEngine {
           plan: conversionPlan,
           configuration: configuration,
         );
-        hasNativeMediaGestures = conversionPlan.findings.any(
-          (f) => f.isApproved && f.isCompatible && f.id.startsWith('media_gestures_'),
-        );
+        hasNativeMediaGestures = configuration.enableVideoGestures &&
+            conversionPlan.findings.any(
+              (f) => f.isApproved && f.isCompatible && f.id.startsWith('media_gestures_'),
+            );
         log(
           'Native Conversion',
           'Applied native conversion: ${transformSummary.findingsConverted} features converted across ${transformSummary.filesModified} files (bridge injected: ${transformSummary.bridgeScriptInjected}, media gestures: $hasNativeMediaGestures).',

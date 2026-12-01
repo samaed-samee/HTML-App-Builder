@@ -41,10 +41,12 @@ class NativeCodeTransformer {
     int convertedCount = 0;
     final warnings = <String>[];
 
-    // 1. Auto-enable native media volume/brightness gestures when detected in plan
-    final enableMediaGestures = plan.findings.any(
-      (f) => f.isApproved && f.isCompatible && f.id.startsWith('media_gestures_'),
-    );
+    // 1. Auto-enable native media volume/brightness gestures when detected in plan and toggle is ON
+    final gesturesAllowed = configuration?.enableVideoGestures ?? true;
+    final enableMediaGestures = gesturesAllowed &&
+        plan.findings.any(
+          (f) => f.isApproved && f.isCompatible && f.id.startsWith('media_gestures_'),
+        );
 
     // 2. Write the bundled native_feature_bridge.js into target directory
     final bridgeFile = File(p.join(targetWwwDir.path, NativeBridgeScript.bridgeFileName));

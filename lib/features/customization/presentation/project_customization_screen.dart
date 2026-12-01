@@ -60,6 +60,7 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
   bool _pullToRefresh = true;
   bool _showLoadingBar = true;
   bool _offlineCache = true;
+  bool _enableVideoGestures = true;
 
   // Security & privacy — all three default OFF.
   bool _allowBackup = false;
@@ -140,6 +141,7 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
           _pullToRefresh = config.pullToRefresh;
           _showLoadingBar = config.showLoadingBar;
           _offlineCache = config.offlineCache;
+          _enableVideoGestures = config.enableVideoGestures;
           _allowBackup = config.allowBackup;
           _thirdPartyCookies = config.thirdPartyCookies;
           _allowMixedContent = config.allowMixedContent;
@@ -245,6 +247,7 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
         pullToRefresh: _pullToRefresh,
         showLoadingBar: _showLoadingBar,
         offlineCache: _offlineCache,
+        enableVideoGestures: _enableVideoGestures,
         allowBackup: _allowBackup,
         thirdPartyCookies: _thirdPartyCookies,
         allowMixedContent: _allowMixedContent,
@@ -767,6 +770,42 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
           ),
           const SizedBox(height: 16),
         ],
+        // Video Player Gestures (optional toggle for all projects)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.swipe_vertical_rounded, color: AppTheme.primaryAccent(context), size: 24),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Video Player Gestures',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Automatically adds smooth right-side volume and left-side screen brightness slide gestures to HTML5 video players.',
+                  style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  title: const Text('Volume & Brightness Slide HUD'),
+                  subtitle: const Text('Turn OFF if your web app already provides its own swipe controls.'),
+                  value: _enableVideoGestures,
+                  onChanged: (val) => setState(() => _enableVideoGestures = val),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         // Security & privacy — visible for every project type; all three
         // default OFF, enable on demand.
         Card(

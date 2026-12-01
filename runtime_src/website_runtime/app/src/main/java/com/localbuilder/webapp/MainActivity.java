@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -23,8 +24,12 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -58,7 +63,10 @@ import android.webkit.JavascriptInterface;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -193,16 +201,70 @@ public class MainActivity extends Activity {
           + "    if(typeof window.AndroidBridge.confirmExit!=='function')window.AndroidBridge.confirmExit=confirmExit;"
           + "    if(typeof window.AndroidBridge.exitApp!=='function')window.AndroidBridge.exitApp=confirmExit;"
           + "    if(typeof window.AndroidBridge.cancelExit!=='function')window.AndroidBridge.cancelExit=cancelExit;"
-          + "    window.AndroidBridge.onHtmlExitHandshakeStarted=function(){};"
+          + "    if(typeof window.AndroidBridge.onHtmlExitHandshakeStarted!=='function')window.AndroidBridge.onHtmlExitHandshakeStarted=function(){};"
           + "  }catch(e){}"
           + "  function __nativeCall(fn,arg,fb){try{var n=window.__LocalBuilderNative;if(n&&typeof n[fn]==='function')return arg===undefined?n[fn]():n[fn](arg);}catch(e){}return fb;}"
-          + "  function setVolume(v){var c=Math.max(0,Math.min(1,Number(v)||0));__nativeCall('setVolume',c);return c;}"
+          + "  function setVolume(v){window.__lbCustomMediaHud=true;var c=Math.max(0,Math.min(1,Number(v)||0));__nativeCall('setVolume',c);return c;}"
           + "  function getVolume(){var r=__nativeCall('getVolume',undefined,null);return typeof r==='number'&&isFinite(r)?r:1;}"
-          + "  function setBrightness(v){var c=Math.max(0.01,Math.min(1,Number(v)||0.5));__nativeCall('setBrightness',c);return c;}"
+          + "  function setBrightness(v){window.__lbCustomMediaHud=true;var c=Math.max(0.01,Math.min(1,Number(v)||0.5));__nativeCall('setBrightness',c);return c;}"
           + "  function getBrightness(){var r=__nativeCall('getBrightness',undefined,null);return typeof r==='number'&&isFinite(r)?r:0.5;}"
           + "  function resetBrightness(){__nativeCall('resetBrightness');}"
-          + "  try{window.AndroidBridge.setVolume=setVolume;window.AndroidBridge.getVolume=getVolume;window.AndroidBridge.setBrightness=setBrightness;window.AndroidBridge.getBrightness=getBrightness;window.AndroidBridge.resetBrightness=resetBrightness;}catch(e){}"
-          + "  try{window.NativeApp=window.NativeApp||{};window.NativeApp.confirmExit=confirmExit;window.NativeApp.exitApp=confirmExit;window.NativeApp.setVolume=setVolume;window.NativeApp.getVolume=getVolume;window.NativeApp.setBrightness=setBrightness;window.NativeApp.getBrightness=getBrightness;window.NativeApp.resetBrightness=resetBrightness;}catch(e){}"
+          + "  try{if(typeof window.AndroidBridge.setVolume!=='function')window.AndroidBridge.setVolume=setVolume;if(typeof window.AndroidBridge.getVolume!=='function')window.AndroidBridge.getVolume=getVolume;if(typeof window.AndroidBridge.setBrightness!=='function')window.AndroidBridge.setBrightness=setBrightness;if(typeof window.AndroidBridge.getBrightness!=='function')window.AndroidBridge.getBrightness=getBrightness;if(typeof window.AndroidBridge.resetBrightness!=='function')window.AndroidBridge.resetBrightness=resetBrightness;}catch(e){}"
+          + "  try{"
+          + "    if(typeof navigator.share!=='function'){"
+          + "      navigator.share=function(data){"
+          + "        try{"
+          + "          var d=data||{};"
+          + "          var title=(d.title!==undefined&&d.title!==null)?String(d.title):(document.title||'Share');"
+          + "          var text=(d.text!==undefined&&d.text!==null)?String(d.text):'';"
+          + "          var url=(d.url!==undefined&&d.url!==null)?String(d.url):(text?'':window.location.href);"
+          + "          if(window.AndroidBridge&&typeof window.AndroidBridge.share==='function'){window.AndroidBridge.share(title,text,url);return Promise.resolve();}"
+          + "        }catch(err){return Promise.reject(err);}"
+          + "        return Promise.reject(new Error('Share unavailable'));"
+          + "      };"
+          + "    }"
+          + "  }catch(e){}"
+          + "  try{"
+          + "    if(!navigator.clipboard)navigator.clipboard={};"
+          + "    var _origWrite=navigator.clipboard.writeText?navigator.clipboard.writeText.bind(navigator.clipboard):null;"
+          + "    var _origRead=navigator.clipboard.readText?navigator.clipboard.readText.bind(navigator.clipboard):null;"
+          + "    navigator.clipboard.writeText=function(t){"
+          + "      if(window.AndroidBridge&&typeof window.AndroidBridge.copyToClipboard==='function'){try{window.AndroidBridge.copyToClipboard(String(t));return Promise.resolve();}catch(_){}}"
+          + "      if(_origWrite)return _origWrite(t);"
+          + "      return Promise.reject(new Error('Clipboard unavailable'));"
+          + "    };"
+          + "    navigator.clipboard.readText=function(){"
+          + "      if(window.AndroidBridge&&typeof window.AndroidBridge.readFromClipboard==='function'){try{return Promise.resolve(window.AndroidBridge.readFromClipboard()||'');}catch(_){}}"
+          + "      if(_origRead)return _origRead();"
+          + "      return Promise.resolve('');"
+          + "    };"
+          + "  }catch(e){}"
+          + "  try{"
+          + "    var _origVib=navigator.vibrate?navigator.vibrate.bind(navigator):null;"
+          + "    navigator.vibrate=function(pat){"
+          + "      var ms=typeof pat==='number'?pat:(Array.isArray(pat)&&pat.length?pat[0]:20);"
+          + "      if(window.AndroidBridge&&typeof window.AndroidBridge.vibrate==='function'){try{window.AndroidBridge.vibrate(ms);return true;}catch(_){}}"
+          + "      if(_origVib)return _origVib(pat);"
+          + "      return false;"
+          + "    };"
+          + "  }catch(e){}"
+          + "  try{window.NativeApp=window.NativeApp||{};window.NativeApp.isNative=true;window.NativeApp.confirmExit=confirmExit;window.NativeApp.exitApp=confirmExit;window.NativeApp.share=navigator.share;window.NativeApp.copy=navigator.clipboard.writeText;window.NativeApp.vibrate=navigator.vibrate;window.NativeApp.setVolume=setVolume;window.NativeApp.getVolume=getVolume;window.NativeApp.setBrightness=setBrightness;window.NativeApp.getBrightness=getBrightness;window.NativeApp.resetBrightness=resetBrightness;window.NativeApp.showToast=function(m){try{if(window.AndroidBridge&&window.AndroidBridge.showToast)window.AndroidBridge.showToast(String(m));}catch(_){}};window.NativeApp.checkPermission=function(f){try{if(window.AndroidBridge&&window.AndroidBridge.checkPermissionStatus)return window.AndroidBridge.checkPermissionStatus(String(f));}catch(_){}return 'granted';};window.NativeApp.requestPermission=function(f){try{if(window.AndroidBridge&&window.AndroidBridge.requestFeaturePermission)window.AndroidBridge.requestFeaturePermission(String(f));}catch(_){}};}catch(e){}"
+          + "  document.addEventListener('click',function(e){"
+          + "    try{"
+          + "      var a=e.target&&e.target.closest?e.target.closest('a[download]'):null;"
+          + "      if(!a)return;"
+          + "      var href=a.getAttribute('href')||'';"
+          + "      if(!(href.indexOf('data:')===0||href.indexOf('blob:')===0))return;"
+          + "      if(!(window.AndroidBridge&&typeof window.AndroidBridge.downloadBlob==='function'))return;"
+          + "      e.preventDefault();"
+          + "      var fn=a.getAttribute('download')||('download_'+Date.now());"
+          + "      if(href.indexOf('data:')===0){"
+          + "        var ci=href.indexOf(',');if(ci!==-1){var hdr=href.substring(5,ci);window.AndroidBridge.downloadBlob(href.substring(ci+1),fn,hdr.split(';')[0]||'application/octet-stream');}"
+          + "      }else{"
+          + "        fetch(href).then(function(r){return r.blob();}).then(function(b){var fr=new FileReader();fr.onloadend=function(){var res=fr.result||'';var ci=res.indexOf(',');if(ci!==-1)window.AndroidBridge.downloadBlob(res.substring(ci+1),fn,b.type||'application/octet-stream');};fr.readAsDataURL(b);}).catch(function(){});"
+          + "      }"
+          + "    }catch(_){}"
+          + "  },true);"
           + "  document.addEventListener('appexitconfirm',confirmExit);"
           + "  document.addEventListener('appexitcancel',cancelExit);"
           + "  document.addEventListener('click',function(e){"
@@ -351,9 +413,11 @@ public class MainActivity extends Activity {
           + "    el.style.opacity='1';el.style.transform='translate3d(-50%,0,0) scale(1)';"
           + "  }"
           + "  function hideHud(){clearTimeout(hideTimer);hideTimer=setTimeout(function(){if(hud){hud.style.opacity='0';hud.style.transform='translate3d(-50%,-8px,0) scale(0.92)';}},850);}"
+          + "  var SKIP_SEL='button,input,select,a,[role=\"button\"],[role=\"slider\"],.controls,.control-bar,.controls-bar,.player-controls,.video-controls,.vjs-control-bar,.plyr__controls,.mejs__controls,[data-no-gesture]';"
+          + "  function hasCustomHud(){return !!(window.__lbCustomMediaHud===true||document.getElementById('gesture-hud')||document.querySelector('[data-gesture-hud],[data-custom-gesture-hud]'));}"
           + "  function bindVideo(v){"
           + "    if(!v||v.__lbGestureBound)return;"
-          + "    if(document.getElementById('gesture-hud'))return;"
+          + "    if(hasCustomHud())return;"
           + "    v.__lbGestureBound=true;"
           + "    try{v.style.touchAction='none';}catch(e){}"
           + "    var vr=v.getBoundingClientRect();"
@@ -377,9 +441,9 @@ public class MainActivity extends Activity {
           + "    }"
           + "    function tick(){raf=0;if(!sg||!sg.active)return;var d=sg.t-sg.r;sg.r=Math.abs(d)<0.002?sg.t:sg.r+d*0.55;applyVal(sg.kind,sg.r);paintHud(sg.kind,sg.r);if(Math.abs(sg.t-sg.r)>=0.002)raf=requestAnimationFrame(tick);}"
           + "    target.addEventListener('pointerdown',function(e){"
-          + "      if(document.getElementById('gesture-hud'))return;"
+          + "      if(hasCustomHud())return;"
           + "      if(e.pointerType==='mouse')return;"
-          + "      if(e.target&&e.target.closest&&e.target.closest('button,input,select,a,.controls'))return;"
+          + "      if(e.target&&e.target.closest&&e.target.closest(SKIP_SEL))return;"
           + "      var r=target.getBoundingClientRect();if(!r.width||!r.height)return;"
           + "      if(target.tagName==='VIDEO'&&e.clientY>r.bottom-52)return;"
           + "      try{if(window.__LocalBuilderNative&&window.__LocalBuilderNative.setGestureActive)window.__LocalBuilderNative.setGestureActive(true);}catch(_){}"
@@ -407,7 +471,7 @@ public class MainActivity extends Activity {
           + "    target.addEventListener('pointerup',function(e){end(e,true);});"
           + "    target.addEventListener('pointercancel',function(e){end(e,false);});"
           + "  }"
-          + "  function scan(){if(document.getElementById('gesture-hud'))return;var list=document.querySelectorAll('video');for(var i=0;i<list.length;i++)bindVideo(list[i]);}"
+          + "  function scan(){if(hasCustomHud())return;var list=document.querySelectorAll('video');for(var i=0;i<list.length;i++)bindVideo(list[i]);}"
           + "  scan();"
           + "  try{new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});}catch(e){}"
           + "})()";
@@ -417,11 +481,18 @@ public class MainActivity extends Activity {
     private static final int REQ_GEO_PERMS = 102;
     private static final int REQ_FILE_CHOOSER = 103;
     private static final int REQ_CAMERA_CAPTURE_PERM = 104;
+    private static final int REQ_FEATURE_PERM = 105;
 
     private JSONObject config = new JSONObject();
+    private JSONObject permissionsConfig = new JSONObject();
+    private boolean showPermissionRationale = true;
+    private boolean allowManualPermissionRetry = true;
+    private int initialOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    private volatile String pendingFullscreenOrientation = null;
     private boolean pullToRefreshEnabled = true;
     private boolean loadingBarEnabled = true;
     private boolean offlineCacheEnabled = true;
+    private boolean videoGesturesEnabled = true;
     private boolean historyNavigation = true;
     private boolean nativeExitDialog = false;
     private boolean preserveHtmlExitDialog = true;
@@ -707,6 +778,387 @@ public class MainActivity extends Activity {
     }
 
     /**
+     * Full AndroidBridge exposed as window.AndroidBridge (matching Capacitor runtime's native bridge),
+     * so ZIP/HTML apps and native_feature_bridge.js retain clipboard, share, vibrate, toast,
+     * intents, blob downloads, audio routing, runtime permissions, and volume/brightness.
+     */
+    public class AndroidBridgeInterface {
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(() -> finishAffinity());
+        }
+
+        @JavascriptInterface
+        public void confirmExit() {
+            runOnUiThread(() -> finishAffinity());
+        }
+
+        @JavascriptInterface
+        public void cancelExit() {
+            // No-op hook for HTML exit dialog handshake
+        }
+
+        @JavascriptInterface
+        public void onHtmlExitHandshakeStarted() {
+            // No-op hook for HTML exit dialog handshake
+        }
+
+        @JavascriptInterface
+        public void setCaptureMode() {
+            explicitCaptureTimestamp = System.currentTimeMillis();
+        }
+
+        @JavascriptInterface
+        public void copyToClipboard(String text) {
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("text", text == null ? "" : text));
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String readFromClipboard() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null
+                        && cm.getPrimaryClip().getItemCount() > 0) {
+                    CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(MainActivity.this);
+                    return cs == null ? "" : cs.toString();
+                }
+            } catch (Exception ignored) {
+            }
+            return "";
+        }
+
+        @JavascriptInterface
+        public void share(String title, String text, String url) {
+            runOnUiThread(() -> {
+                try {
+                    StringBuilder body = new StringBuilder();
+                    if (text != null && !text.trim().isEmpty()) body.append(text.trim());
+                    if (url != null && !url.trim().isEmpty()) {
+                        if (body.length() > 0) body.append("\n");
+                        body.append(url.trim());
+                    }
+                    Intent intent = new Intent(Intent.ACTION_SEND);
+                    intent.setType("text/plain");
+                    if (title != null && !title.trim().isEmpty()) {
+                        intent.putExtra(Intent.EXTRA_SUBJECT, title.trim());
+                    }
+                    intent.putExtra(Intent.EXTRA_TEXT, body.toString());
+                    startActivity(Intent.createChooser(intent,
+                            (title != null && !title.trim().isEmpty()) ? title.trim() : "Share"));
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void vibrate(long durationMs) {
+            try {
+                long ms = Math.max(1L, Math.min(5000L, durationMs));
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    v.vibrate(ms);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public void showToast(String message) {
+            if (message == null) return;
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show());
+        }
+
+        @JavascriptInterface
+        public void openEmail(String to, String subject, String body) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SENDTO,
+                            Uri.parse("mailto:" + (to == null ? "" : Uri.encode(to))));
+                    if (subject != null) i.putExtra(Intent.EXTRA_SUBJECT, subject);
+                    if (body != null) i.putExtra(Intent.EXTRA_TEXT, body);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openDialer(String number) {
+            runOnUiThread(() -> openExternal(Uri.parse("tel:" + (number == null ? "" : Uri.encode(number)))));
+        }
+
+        @JavascriptInterface
+        public void openSms(String number, String body) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SENDTO,
+                            Uri.parse("smsto:" + (number == null ? "" : Uri.encode(number))));
+                    if (body != null) i.putExtra("sms_body", body);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openGeoIntent(String geoUri) {
+            if (geoUri != null && !geoUri.trim().isEmpty()) {
+                runOnUiThread(() -> openExternal(Uri.parse(geoUri.trim())));
+            }
+        }
+
+        @JavascriptInterface
+        public void openExternalBrowser(String url) {
+            if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                runOnUiThread(() -> openExternal(Uri.parse(url)));
+            }
+        }
+
+        @JavascriptInterface
+        public void downloadBlob(String base64Data, String filename, String mimeType) {
+            if (base64Data == null || base64Data.isEmpty()) return;
+            final String safeName = sanitizeDownloadName(filename);
+            final String safeMime = (mimeType == null || mimeType.trim().isEmpty())
+                    ? "application/octet-stream" : mimeType.trim();
+            new Thread(() -> {
+                try {
+                    byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        ContentValues cv = new ContentValues();
+                        cv.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                        cv.put(MediaStore.Downloads.MIME_TYPE, safeMime);
+                        cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                        if (uri != null) {
+                            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                                if (os != null) os.write(bytes);
+                            }
+                        }
+                    } else {
+                        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                        if (dir != null) {
+                            if (!dir.exists()) dir.mkdirs();
+                            File out = new File(dir, safeName);
+                            try (FileOutputStream fos = new FileOutputStream(out)) {
+                                fos.write(bytes);
+                            }
+                        }
+                    }
+                    runOnUiThread(() -> Toast.makeText(
+                            MainActivity.this, "Saved to Downloads: " + safeName, Toast.LENGTH_SHORT).show());
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(
+                            MainActivity.this, "Download failed", Toast.LENGTH_SHORT).show());
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void prepareAudioMode() {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                    am.setSpeakerphoneOn(true);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public boolean isPermissionGranted(String feature) {
+            return isFeatureGranted(feature);
+        }
+
+        @JavascriptInterface
+        public String checkPermissionStatus(String feature) {
+            return isFeatureGranted(feature) ? "granted" : "denied";
+        }
+
+        @JavascriptInterface
+        public void requestFeaturePermission(String feature) {
+            runOnUiThread(() -> requestOsFeaturePermission(feature));
+        }
+
+        @JavascriptInterface
+        public void handlePermissionDenied(String feature) {
+            if (!allowManualPermissionRetry) return;
+            runOnUiThread(() -> showFeaturePermissionRetryDialog(feature));
+        }
+
+        @JavascriptInterface
+        public float getVolume() {
+            return readSystemVolumeLevel();
+        }
+
+        @JavascriptInterface
+        public void setVolume(float level) {
+            applySystemVolumeLevel(level);
+        }
+
+        @JavascriptInterface
+        public float getBrightness() {
+            return readScreenBrightnessLevel();
+        }
+
+        @JavascriptInterface
+        public void setBrightness(float level) {
+            applyScreenBrightnessLevel(level);
+        }
+
+        @JavascriptInterface
+        public void resetBrightness() {
+            resetScreenBrightnessLevel();
+        }
+
+        @JavascriptInterface
+        public void setGestureActive(boolean active) {
+            suppressPullForGesture = active;
+        }
+    }
+
+    /** Exposes screen orientation lock/unlock and fullscreen orientation hint as window.__LocalBuilderOrientation. */
+    public class OrientationBridgeInterface {
+        @JavascriptInterface
+        public void lock(String orientation) {
+            final String mode = orientation == null ? "" : orientation.trim().toLowerCase();
+            runOnUiThread(() -> {
+                if (mode.contains("portrait")) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                } else if (mode.contains("landscape")) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                } else {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void unlock() {
+            runOnUiThread(() -> setRequestedOrientation(initialOrientation));
+        }
+
+        @JavascriptInterface
+        public void setFullscreenHint(String orientation) {
+            pendingFullscreenOrientation = orientation;
+        }
+    }
+
+    private static String sanitizeDownloadName(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return "download_" + System.currentTimeMillis();
+        }
+        String name = new File(raw.trim()).getName().replaceAll("[\\\\/:*?\"<>|]", "_");
+        return name.isEmpty() ? "download_" + System.currentTimeMillis() : name;
+    }
+
+    private String[] mapFeatureToOsPermissions(String feature) {
+        String f = feature == null ? "" : feature.trim().toLowerCase();
+        if (f.contains("mic") || f.contains("audio") || f.contains("record")) {
+            return new String[]{Manifest.permission.RECORD_AUDIO};
+        }
+        if (f.contains("cam") || f.contains("video")) {
+            return new String[]{Manifest.permission.CAMERA};
+        }
+        if (f.contains("loc") || f.contains("geo")) {
+            return new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
+        }
+        if (f.contains("notif")) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                return new String[]{"android.permission.POST_NOTIFICATIONS"};
+            }
+            return new String[0];
+        }
+        if (f.contains("storage") || f.contains("photo") || f.contains("file") || f.contains("gallery")) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                return new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"};
+            }
+            return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+        }
+        return new String[0];
+    }
+
+    private boolean isFeatureGranted(String feature) {
+        String[] perms = mapFeatureToOsPermissions(feature);
+        if (perms.length == 0) return true;
+        for (String p : perms) {
+            if (hasPermission(p)) return true;
+        }
+        return false;
+    }
+
+    private void requestOsFeaturePermission(String feature) {
+        String[] mapped = mapFeatureToOsPermissions(feature);
+        if (mapped.length == 0 || isFeatureGranted(feature)) {
+            notifyWebPermissionsUpdated();
+            return;
+        }
+        List<String> declared = declaredPermissions();
+        List<String> needed = new ArrayList<>();
+        for (String p : mapped) {
+            if (declared.contains(p) && !hasPermission(p)) needed.add(p);
+        }
+        if (needed.isEmpty()) {
+            notifyWebPermissionsUpdated();
+            return;
+        }
+        requestPermissions(needed.toArray(new String[0]), REQ_FEATURE_PERM);
+    }
+
+    private void showFeaturePermissionRetryDialog(String feature) {
+        String label = (feature == null || feature.trim().isEmpty()) ? "Feature" : feature.trim();
+        String msg = "Permission is required to use " + label + ".";
+        try {
+            JSONObject exp = permissionsConfig.optJSONObject("explanations");
+            if (exp != null) {
+                for (String p : mapFeatureToOsPermissions(feature)) {
+                    String found = exp.optString(p, "");
+                    if (!found.isEmpty()) {
+                        msg = found;
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Permission Needed")
+                .setMessage(msg)
+                .setPositiveButton("Open Settings", (d, w) -> {
+                    try {
+                        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", getPackageName(), null));
+                        startActivity(i);
+                    } catch (Exception ignored) {
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void notifyWebPermissionsUpdated() {
+        if (webView == null) return;
+        webView.post(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "if(window.NativeApp&&typeof window.NativeApp.onPermissionChanged==='function')window.NativeApp.onPermissionChanged();",
+                        null);
+            }
+        });
+    }
+
+    /**
      * Gives the web application a chance to show its own exit dialog. If nothing
      * happens, real WebView history navigation runs (when enabled); otherwise the
      * first press arms a short window and the second one exits so the user is never
@@ -791,8 +1243,9 @@ public class MainActivity extends Activity {
         String webUrlVal = config.optString("webUrl", "").trim();
         boolean hasWebUrl = !webUrlVal.isEmpty() && !"null".equals(webUrlVal);
         pullToRefreshEnabled = hasWebUrl && config.optBoolean("pullToRefresh", true);
-        loadingBarEnabled = config.optBoolean("showLoadingBar", true);
+        loadingBarEnabled = hasWebUrl && config.optBoolean("showLoadingBar", true);
         offlineCacheEnabled = config.optBoolean("offlineCache", true);
+        videoGesturesEnabled = config.optBoolean("enableVideoGestures", true);
         historyNavigation = config.optBoolean("enableHistoryNavigation", true);
         preserveHtmlExitDialog = config.optBoolean("preserveHtmlExitDialog", true);
         // Security & privacy: the builder injects both keys; missing keys stay
@@ -813,12 +1266,29 @@ public class MainActivity extends Activity {
 
         String orientation = config.optString("orientation", "unspecified");
         if ("portrait".equals(orientation)) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            initialOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+            setRequestedOrientation(initialOrientation);
         } else if ("landscape".equals(orientation)) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            initialOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            setRequestedOrientation(initialOrientation);
         } else if ("auto".equals(orientation) || "sensor".equals(orientation)) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+            initialOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
+            setRequestedOrientation(initialOrientation);
         }
+
+        try (InputStream in = getAssets().open("public/app_permissions_config.json")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            permissionsConfig = new JSONObject(out.toString("UTF-8"));
+        } catch (Exception ignored) {
+            permissionsConfig = new JSONObject();
+        }
+        showPermissionRationale = permissionsConfig.optBoolean("showPermissionRationale",
+                config.optBoolean("showPermissionRationale", true));
+        allowManualPermissionRetry = permissionsConfig.optBoolean("allowManualPermissionRetry",
+                config.optBoolean("allowManualPermissionRetry", true));
     }
 
     private static int parseColor(String value, int fallback) {
@@ -1019,6 +1489,8 @@ public class MainActivity extends Activity {
 
     private void configureWebView() {
         webView.addJavascriptInterface(new ExitBridge(), "__LocalBuilderNative");
+        webView.addJavascriptInterface(new AndroidBridgeInterface(), "AndroidBridge");
+        webView.addJavascriptInterface(new OrientationBridgeInterface(), "__LocalBuilderOrientation");
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -1266,7 +1738,9 @@ public class MainActivity extends Activity {
             // Wire the page's own exit dialog buttons to the native exit action.
             view.evaluateJavascript(EXIT_BRIDGE_JS, null);
             view.evaluateJavascript(M3_EXIT_DIALOG_JS, null);
-            view.evaluateJavascript(MEDIA_GESTURE_BRIDGE_JS, null);
+            if (videoGesturesEnabled) {
+                view.evaluateJavascript(MEDIA_GESTURE_BRIDGE_JS, null);
+            }
             if (!mainFrameFailed) {
                 showOffline(false);
                 failedUrl = null;
@@ -1410,12 +1884,20 @@ public class MainActivity extends Activity {
         decor.addView(host, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applySystemBars(true);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        String hint = pendingFullscreenOrientation;
+        pendingFullscreenOrientation = null;
+        if ("portrait".equalsIgnoreCase(hint)) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
 
-        if (webView != null) {
+        if (!videoGesturesEnabled) {
+            host.setGesturesEnabled(false);
+        } else if (webView != null) {
             webView.evaluateJavascript(
                     "(function(){var fs=document.fullscreenElement||document.webkitFullscreenElement;"
-                  + "if(document.getElementById('gesture-hud'))return 'WEB';"
+                  + "if(window.__lbCustomMediaHud===true||document.getElementById('gesture-hud')||document.querySelector('[data-gesture-hud],[data-custom-gesture-hud]'))return 'WEB';"
                   + "if(fs&&fs.tagName!=='VIDEO'&&fs.querySelector&&fs.querySelector('video'))return 'WEB';"
                   + "return 'NATIVE';})()",
                     value -> {
@@ -1740,6 +2222,8 @@ public class MainActivity extends Activity {
             pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
             pendingGeoCallback = null;
             pendingGeoOrigin = null;
+        } else if (requestCode == REQ_FEATURE_PERM) {
+            notifyWebPermissionsUpdated();
         } else if (requestCode == REQ_CAMERA_CAPTURE_PERM && fileCallback != null) {
             WebChromeClient.FileChooserParams params = pendingFileChooserParams;
             boolean isVideo = pendingCameraCaptureVideo;

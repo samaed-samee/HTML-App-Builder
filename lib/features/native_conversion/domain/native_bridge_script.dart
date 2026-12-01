@@ -55,6 +55,9 @@ class NativeBridgeScript {
     if (typeof window.__APP_DISPLAY_CONFIG__.enableHistoryNavigation === 'boolean') {
       bridgeConfig.enableHistoryNavigation = window.__APP_DISPLAY_CONFIG__.enableHistoryNavigation;
     }
+    if (typeof window.__APP_DISPLAY_CONFIG__.enableVideoGestures === 'boolean') {
+      bridgeConfig.enableMediaGestures = bridgeConfig.enableMediaGestures && window.__APP_DISPLAY_CONFIG__.enableVideoGestures;
+    }
   }
 
   // When preserveHtmlExitDialog is false, suppress HTML exit modals via CSS
@@ -1642,7 +1645,8 @@ class NativeBridgeScript {
       }
     }
 
-    function setVolume(val) {
+    function setVolume(val, fromAutoHud) {
+      if (!fromAutoHud) window.__lbCustomMediaHud = true;
       const c = clamp01(val);
       fallbackVolume = c;
       if (hasNativeMedia()) {
@@ -1670,7 +1674,8 @@ class NativeBridgeScript {
       return fallbackVolume;
     }
 
-    function setBrightness(val) {
+    function setBrightness(val, fromAutoHud) {
+      if (!fromAutoHud) window.__lbCustomMediaHud = true;
       const c = Math.max(0.01, clamp01(val));
       if (hasNativeMedia()) {
         try { window.__LocalBuilderNative.setBrightness(c); return c; } catch (_) {}
@@ -1698,22 +1703,29 @@ class NativeBridgeScript {
 
     try {
       if (!window.AndroidBridge) window.AndroidBridge = {};
-      if (typeof window.AndroidBridge.setVolume !== 'function') window.AndroidBridge.setVolume = setVolume;
+      if (typeof window.AndroidBridge.setVolume !== 'function') window.AndroidBridge.setVolume = function(v) { return setVolume(v, false); };
       if (typeof window.AndroidBridge.getVolume !== 'function') window.AndroidBridge.getVolume = getVolume;
-      if (typeof window.AndroidBridge.setBrightness !== 'function') window.AndroidBridge.setBrightness = setBrightness;
+      if (typeof window.AndroidBridge.setBrightness !== 'function') window.AndroidBridge.setBrightness = function(v) { return setBrightness(v, false); };
       if (typeof window.AndroidBridge.getBrightness !== 'function') window.AndroidBridge.getBrightness = getBrightness;
       if (typeof window.AndroidBridge.resetBrightness !== 'function') window.AndroidBridge.resetBrightness = resetBrightness;
     } catch (_) {}
 
     Object.assign(window.NativeApp, {
-      setVolume: setVolume,
+      setVolume: function(v) { return setVolume(v, false); },
       getVolume: getVolume,
-      setBrightness: setBrightness,
+      setBrightness: function(v) { return setBrightness(v, false); },
       getBrightness: getBrightness,
       resetBrightness: resetBrightness,
     });
 
     if (!bridgeConfig.enableMediaGestures) return;
+
+    const CONTROL_SKIP_SELECTOR = 'button,input,select,a,[role="button"],[role="slider"],.controls,.control-bar,.controls-bar,.player-controls,.video-controls,.vjs-control-bar,.plyr__controls,.mejs__controls,[data-no-gesture]';
+    function hasCustomPageHud() {
+      return !!(window.__lbCustomMediaHud === true ||
+          document.getElementById('gesture-hud') ||
+          document.querySelector('[data-gesture-hud],[data-custom-gesture-hud]'));
+    }
 
     const ICONS = {
       vm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>',
@@ -1795,7 +1807,7 @@ class NativeBridgeScript {
 
     function bindVideo(v) {
       if (!v || v.__lbGestureBound) return;
-      if (document.getElementById('gesture-hud')) return;
+      if (hasCustomPageHud()) return;
       v.__lbGestureBound = true;
       try { v.style.touchAction = 'none'; } catch (_) {}
       const vr = v.getBoundingClientRect();
@@ -1820,8 +1832,8 @@ class NativeBridgeScript {
         return kind === 'volume' ? getVolume() : getBrightness();
       }
       function applyVal(kind, val) {
-        if (kind === 'volume') setVolume(val);
-        else setBrightness(val);
+        if (kind === 'volume') setVolume(val, true);
+        else setBrightness(val, true);
       }
       function tick() {
         raf = 0;
@@ -1834,9 +1846,9 @@ class NativeBridgeScript {
       }
 
       target.addEventListener('pointerdown', function(e) {
-        if (document.getElementById('gesture-hud')) return;
+        if (hasCustomPageHud()) return;
         if (e.pointerType === 'mouse') return;
-        if (e.target && e.target.closest && e.target.closest('button,input,select,a,.controls')) return;
+        if (e.target && e.target.closest && e.target.closest(CONTROL_SKIP_SELECTOR)) return;
         const r = target.getBoundingClientRect();
         if (!r.width || !r.height) return;
         if (target.tagName === 'VIDEO' && e.clientY > r.bottom - 52) return;
@@ -1896,7 +1908,7 @@ class NativeBridgeScript {
     }
 
     function scanVideos() {
-      if (document.getElementById('gesture-hud')) return;
+      if (hasCustomPageHud()) return;
       const list = document.querySelectorAll('video');
       for (let i = 0; i < list.length; i++) bindVideo(list[i]);
     }
