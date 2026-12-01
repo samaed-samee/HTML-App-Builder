@@ -1724,8 +1724,80 @@ class NativeBridgeScript {
     function hasCustomPageHud() {
       return !!(window.__lbCustomMediaHud === true ||
           document.getElementById('gesture-hud') ||
+          document.getElementById('slideHud') ||
+          document.getElementById('gestureOverlay') ||
           document.querySelector('[data-gesture-hud],[data-custom-gesture-hud]'));
     }
+
+    // Bridge standard web players (like video.volume = x & video.style.filter = 'brightness(...)')
+    // directly to Android native AudioManager & Window brightness after user interaction.
+    (function installStandardMediaHooks() {
+      if (!hasNativeMedia() || window.__lbStdMediaHooks) return;
+      window.__lbStdMediaHooks = true;
+      let userActive = false;
+      const markUser = function() { userActive = true; };
+      ['pointerdown', 'touchstart', 'mousedown', 'keydown', 'input', 'change'].forEach(function(ev) {
+        document.addEventListener(ev, markUser, { capture: true, passive: true });
+      });
+
+      try {
+        const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
+        if (desc && desc.set && desc.get) {
+          Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+            configurable: true,
+            enumerable: true,
+            get: function() {
+              if (typeof this.__lbLogicalVol === 'number') return this.__lbLogicalVol;
+              return desc.get.call(this);
+            },
+            set: function(v) {
+              const c = clamp01(v);
+              this.__lbLogicalVol = c;
+              if (userActive && hasNativeMedia()) {
+                try { window.__LocalBuilderNative.setVolume(c); } catch (_) {}
+                try { desc.set.call(this, 1); } catch (_) {}
+                return;
+              }
+              desc.set.call(this, c);
+            }
+          });
+        }
+      } catch (_) {}
+
+      function handleVideoStyle(v) {
+        if (!v || v.tagName !== 'VIDEO' || !userActive || !hasNativeMedia()) return;
+        const flt = v.style && v.style.filter ? String(v.style.filter) : '';
+        if (!flt || flt === v.__lbLastFilter) return;
+        const m = flt.match(/brightness\(\s*([0-9.]+)\s*(%?)\s*\)/i);
+        if (!m) return;
+        let num = parseFloat(m[1]);
+        if (!Number.isFinite(num)) return;
+        if (m[2] === '%') num = num / 100;
+        const hw = Math.max(0.01, Math.min(1, num));
+        try { window.__LocalBuilderNative.setBrightness(hw); } catch (_) {}
+        if (num <= 1.005) {
+          const stripped = flt.replace(/brightness\([^)]*\)/gi, '').trim();
+          v.__lbLastFilter = stripped;
+          v.style.filter = stripped;
+        } else {
+          v.__lbLastFilter = flt;
+        }
+      }
+
+      try {
+        const styleObs = new MutationObserver(function(muts) {
+          for (let i = 0; i < muts.length; i++) {
+            const t = muts[i].target;
+            if (t && t.tagName === 'VIDEO') handleVideoStyle(t);
+          }
+        });
+        styleObs.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['style'],
+          subtree: true
+        });
+      } catch (_) {}
+    })();
 
     const ICONS = {
       vm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>',
