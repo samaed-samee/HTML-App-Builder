@@ -215,9 +215,11 @@ public class MainActivity extends Activity {
           + "      navigator.share=function(data){"
           + "        try{"
           + "          var d=data||{};"
+          + "          var isInt=function(u){return /^https?:\\/\\/(appassets\\.androidplatform\\.net|localhost)(:\\d+)?(\\/|$)/i.test(String(u||''));};"
           + "          var title=(d.title!==undefined&&d.title!==null)?String(d.title):(document.title||'Share');"
           + "          var text=(d.text!==undefined&&d.text!==null)?String(d.text):'';"
-          + "          var url=(d.url!==undefined&&d.url!==null)?String(d.url):(text?'':window.location.href);"
+          + "          var url=(d.url!==undefined&&d.url!==null)?String(d.url):((!text&&!isInt(window.location.href))?window.location.href:'');"
+          + "          if(isInt(url))url='';"
           + "          if(window.AndroidBridge&&typeof window.AndroidBridge.share==='function'){window.AndroidBridge.share(title,text,url);return Promise.resolve();}"
           + "        }catch(err){return Promise.reject(err);}"
           + "        return Promise.reject(new Error('Share unavailable'));"
@@ -876,8 +878,19 @@ public class MainActivity extends Activity {
                     StringBuilder body = new StringBuilder();
                     if (text != null && !text.trim().isEmpty()) body.append(text.trim());
                     if (url != null && !url.trim().isEmpty()) {
-                        if (body.length() > 0) body.append("\n");
-                        body.append(url.trim());
+                        String u = url.trim();
+                        String low = u.toLowerCase();
+                        boolean internal = low.startsWith("https://" + ASSET_HOST)
+                                || low.startsWith("http://" + ASSET_HOST)
+                                || low.startsWith("https://localhost")
+                                || low.startsWith("http://localhost");
+                        if (!internal) {
+                            if (body.length() > 0) body.append("\n");
+                            body.append(u);
+                        }
+                    }
+                    if (body.length() == 0 && title != null && !title.trim().isEmpty()) {
+                        body.append(title.trim());
                     }
                     Intent intent = new Intent(Intent.ACTION_SEND);
                     intent.setType("text/plain");

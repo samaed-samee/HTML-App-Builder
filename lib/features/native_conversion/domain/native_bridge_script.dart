@@ -175,9 +175,18 @@ class NativeBridgeScript {
   // 2. WEB SHARE API POLYFILL
   if (!navigator.share) {
     navigator.share = function(shareData) {
+      const isInternalOrigin = function(u) {
+        return /^https?:\/\/(appassets\.androidplatform\.net|localhost)(:\d+)?(\/|$)/i.test(String(u || ''));
+      };
       const title = (shareData && shareData.title) || document.title || 'Share';
       const text = (shareData && shareData.text) || '';
-      const url = (shareData && shareData.url) || window.location.href;
+      let url = (shareData && shareData.url) ? String(shareData.url) : '';
+      if (!url && !text && !isInternalOrigin(window.location.href)) {
+        url = window.location.href;
+      }
+      if (isInternalOrigin(url)) {
+        url = '';
+      }
 
       if (hasAndroidBridge && typeof window.AndroidBridge.share === 'function') {
         try {
