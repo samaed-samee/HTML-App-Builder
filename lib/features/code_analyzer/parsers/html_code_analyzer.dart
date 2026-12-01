@@ -192,6 +192,30 @@ class HtmlCodeAnalyzer {
           ),
         );
       }
+
+      // 8. Video Player / Brightness / Volume controls
+      if (lower.contains('<video') ||
+          lower.contains('video-js') ||
+          lower.contains('plyr') ||
+          lower.contains('brightness') ||
+          lower.contains('volume-slider') ||
+          lower.contains('volume-control')) {
+        findings.add(
+          DetectedApiFinding(
+            featureName: 'Media Volume & Brightness',
+            suggestedPermission: 'android.permission.MODIFY_AUDIO_SETTINGS',
+            sourceFile: relativePath,
+            lineNumber: lineNum,
+            apiEvidence: lower.contains('<video')
+                ? '<video> media player element'
+                : 'Media brightness / volume control element',
+            codeSnippet: trimmed,
+            explanation: 'Video player or brightness/volume control detected; enables native volume and screen brightness slide gestures.',
+            confidence: 0.96,
+            isRuntimePermission: false,
+          ),
+        );
+      }
     }
 
     return findings;

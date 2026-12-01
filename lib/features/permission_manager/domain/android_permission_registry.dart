@@ -40,6 +40,14 @@ class AndroidPermissionRegistry {
       minSdk: 1,
       description: 'Allows an application to record audio from microphone hardware.',
     ),
+    'android.permission.MODIFY_AUDIO_SETTINGS': AndroidPermissionMeta(
+      permission: 'android.permission.MODIFY_AUDIO_SETTINGS',
+      label: 'Audio Volume & Routing',
+      category: 'Audio',
+      isDangerous: false,
+      minSdk: 1,
+      description: 'Allows modifying device media volume and audio routing settings.',
+    ),
     'android.permission.ACCESS_FINE_LOCATION': AndroidPermissionMeta(
       permission: 'android.permission.ACCESS_FINE_LOCATION',
       label: 'Precise Location (GPS)',

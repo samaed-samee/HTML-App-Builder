@@ -224,11 +224,15 @@ export default config;
     final mainActivityFile = File(p.join(javaSrcDir.path, 'MainActivity.java'));
     await mainActivityFile.writeAsString('''package ${configuration.packageId};
 
+import android.content.Context;
 import android.graphics.Color;
+import android.media.AudioManager;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -280,6 +284,79 @@ public class MainActivity extends BridgeActivity {
         loadDisplayConfig();
         applyDisplaySettings();
         setupModernBackNavigation();
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().addJavascriptInterface(new MediaBridge(), "__LocalBuilderNative");
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public class MediaBridge {
+        @JavascriptInterface
+        public float getVolume() {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return 1.0f;
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                if (max <= 0) return 1.0f;
+                return Math.max(0f, Math.min(1f, (float) am.getStreamVolume(AudioManager.STREAM_MUSIC) / (float) max));
+            } catch (Exception e) { return 1.0f; }
+        }
+
+        @JavascriptInterface
+        public void setVolume(float level) {
+            final float clamped = Math.max(0f, Math.min(1f, level));
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return;
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                if (max <= 0) return;
+                int target = Math.round(clamped * max);
+                if (am.getStreamVolume(AudioManager.STREAM_MUSIC) != target) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public float getBrightness() {
+            try {
+                Window w = getWindow();
+                if (w != null && w.getAttributes() != null && w.getAttributes().screenBrightness >= 0f) {
+                    return Math.max(0.01f, Math.min(1f, w.getAttributes().screenBrightness));
+                }
+                int sys = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+                float scale = sys > 1023 ? 4095f : (sys > 255 ? 1023f : 255f);
+                return Math.max(0.01f, Math.min(1f, sys / scale));
+            } catch (Exception e) { return 0.5f; }
+        }
+
+        @JavascriptInterface
+        public void setBrightness(float level) {
+            final float clamped = Math.max(0.01f, Math.min(1f, level));
+            runOnUiThread(() -> {
+                try {
+                    Window w = getWindow();
+                    if (w == null) return;
+                    WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.screenBrightness = clamped;
+                    w.setAttributes(lp);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public void resetBrightness() {
+            runOnUiThread(() -> {
+                try {
+                    Window w = getWindow();
+                    if (w == null) return;
+                    WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                    w.setAttributes(lp);
+                } catch (Exception ignored) {}
+            });
+        }
     }
 
     @Override

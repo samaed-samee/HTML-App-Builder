@@ -593,6 +593,37 @@ class NativeFeatureAnalyzer {
           ),
         );
       }
+
+      // 25. Video Player, Volume & Screen Brightness Slide Gestures
+      if (lower.contains('<video') ||
+          RegExp(r'\.\s*volume\b').hasMatch(line) ||
+          line.contains('screenBrightness') ||
+          line.contains('setBrightness') ||
+          line.contains('setVolume') ||
+          lower.contains('brightness') ||
+          line.contains('HTMLMediaElement') ||
+          line.contains("createElement('video')") ||
+          line.contains('createElement("video")') ||
+          line.contains('new Hls(') ||
+          line.contains('requestFullscreen') ||
+          line.contains('webkitRequestFullscreen')) {
+        findings.add(
+          NativeFeatureFinding(
+            id: 'media_gestures_${relPath}_$lineNum',
+            featureName: 'Native Volume & Brightness Slide Gestures',
+            category: NativeFeatureCategory.cameraAndMedia,
+            sourceFile: relPath,
+            lineNumber: lineNum,
+            codeSnippet: trimmed,
+            existingWebImplementation: 'HTML5 <video> / web volume or brightness logic.',
+            recommendedNativeImplementation: 'Smooth frosted-glass swipe HUD (right side = native volume, left side = screen brightness) backed by Android AudioManager & Window brightness.',
+            requiredPlugin: 'Android Media Gesture Bridge',
+            requiredPermissions: const ['android.permission.MODIFY_AUDIO_SETTINGS'],
+            confidence: 0.97,
+            explanation: 'Automatically adds smooth right-side volume and left-side screen brightness slide gestures for video playback.',
+          ),
+        );
+      }
     }
 
     return findings;

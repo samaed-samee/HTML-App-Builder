@@ -16,6 +16,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -23,6 +24,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -32,6 +34,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
@@ -192,7 +195,14 @@ public class MainActivity extends Activity {
           + "    if(typeof window.AndroidBridge.cancelExit!=='function')window.AndroidBridge.cancelExit=cancelExit;"
           + "    window.AndroidBridge.onHtmlExitHandshakeStarted=function(){};"
           + "  }catch(e){}"
-          + "  try{window.NativeApp=window.NativeApp||{};window.NativeApp.confirmExit=confirmExit;window.NativeApp.exitApp=confirmExit;}catch(e){}"
+          + "  function __nativeCall(fn,arg,fb){try{var n=window.__LocalBuilderNative;if(n&&typeof n[fn]==='function')return arg===undefined?n[fn]():n[fn](arg);}catch(e){}return fb;}"
+          + "  function setVolume(v){var c=Math.max(0,Math.min(1,Number(v)||0));__nativeCall('setVolume',c);return c;}"
+          + "  function getVolume(){var r=__nativeCall('getVolume',undefined,null);return typeof r==='number'&&isFinite(r)?r:1;}"
+          + "  function setBrightness(v){var c=Math.max(0.01,Math.min(1,Number(v)||0.5));__nativeCall('setBrightness',c);return c;}"
+          + "  function getBrightness(){var r=__nativeCall('getBrightness',undefined,null);return typeof r==='number'&&isFinite(r)?r:0.5;}"
+          + "  function resetBrightness(){__nativeCall('resetBrightness');}"
+          + "  try{window.AndroidBridge.setVolume=setVolume;window.AndroidBridge.getVolume=getVolume;window.AndroidBridge.setBrightness=setBrightness;window.AndroidBridge.getBrightness=getBrightness;window.AndroidBridge.resetBrightness=resetBrightness;}catch(e){}"
+          + "  try{window.NativeApp=window.NativeApp||{};window.NativeApp.confirmExit=confirmExit;window.NativeApp.exitApp=confirmExit;window.NativeApp.setVolume=setVolume;window.NativeApp.getVolume=getVolume;window.NativeApp.setBrightness=setBrightness;window.NativeApp.getBrightness=getBrightness;window.NativeApp.resetBrightness=resetBrightness;}catch(e){}"
           + "  document.addEventListener('appexitconfirm',confirmExit);"
           + "  document.addEventListener('appexitcancel',cancelExit);"
           + "  document.addEventListener('click',function(e){"
@@ -278,6 +288,130 @@ public class MainActivity extends Activity {
             M3_EXIT_DIALOG_JS
           + ";(function(){try{return window.__lbM3Show?window.__lbM3Show():'MISSING';}catch(e){return 'ERROR';}})()";
 
+    /**
+     * Auto-detects <video> elements on website pages and attaches smooth
+     * frosted-glass right-side volume & left-side brightness slide gestures.
+     * Skips automatically if the page already defines its own #gesture-hud.
+     */
+    private static final String MEDIA_GESTURE_BRIDGE_JS =
+            "(function(){"
+          + "  if(window.__lbMediaGesturesReady)return;"
+          + "  window.__lbMediaGesturesReady=true;"
+          + "  function hasNativeHost(){return !!(window.__LocalBuilderNative&&typeof window.__LocalBuilderNative.setBrightness==='function');}"
+          + "  function clamp01(v){return Math.max(0,Math.min(1,v));}"
+          + "  var ICONS={"
+          + "    vm:'<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11 5L6 9H2v6h4l5 4V5z\"/><path d=\"M22 9l-6 6M16 9l6 6\"/></svg>',"
+          + "    vl:'<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11 5L6 9H2v6h4l5 4V5z\"/><path d=\"M15.5 8.5a5 5 0 0 1 0 7\"/></svg>',"
+          + "    vh:'<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11 5L6 9H2v6h4l5 4V5z\"/><path d=\"M15.5 8.5a5 5 0 0 1 0 7\"/><path d=\"M18.8 5.4a9.5 9.5 0 0 1 0 13.2\"/></svg>',"
+          + "    bl:'<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21\"/></svg>',"
+          + "    bm:'<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4\"/></svg>',"
+          + "    bh:'<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4.5\" fill=\"currentColor\" fill-opacity=\".22\"/><path d=\"M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7\"/></svg>'"
+          + "  };"
+          + "  var hud=null,iconEl=null,fillEl=null,valEl=null,hideTimer=null,lastKey='';"
+          + "  function ensureHud(){"
+          + "    if(hud&&hud.parentNode)return hud;"
+          + "    hud=document.createElement('div');"
+          + "    hud.id='__lb_media_hud__';"
+          + "    hud.style.cssText='position:fixed;top:18px;left:50%;z-index:2147483646;display:flex;align-items:center;gap:9px;padding:8px 14px;border-radius:999px;background:rgba(18,18,22,0.78);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);border:1px solid rgba(255,255,255,0.16);box-shadow:0 10px 28px rgba(0,0,0,0.45);opacity:0;pointer-events:none;transform:translate3d(-50%,-8px,0) scale(0.92);transition:opacity 0.2s cubic-bezier(0.22,1,0.36,1),transform 0.26s cubic-bezier(0.34,1.56,0.64,1);font-family:system-ui,-apple-system,Roboto,sans-serif;';"
+          + "    iconEl=document.createElement('span');"
+          + "    iconEl.style.cssText='width:18px;height:18px;flex:0 0 auto;display:grid;place-items:center;color:#fff;';"
+          + "    var track=document.createElement('div');"
+          + "    track.style.cssText='position:relative;width:96px;height:5px;flex:0 0 auto;border-radius:999px;background:rgba(255,255,255,0.22);overflow:hidden;';"
+          + "    fillEl=document.createElement('div');"
+          + "    fillEl.style.cssText='width:100%;height:100%;border-radius:inherit;transform-origin:left center;transform:scaleX(0);will-change:transform;';"
+          + "    track.appendChild(fillEl);"
+          + "    valEl=document.createElement('span');"
+          + "    valEl.style.cssText='font-size:11.5px;font-weight:700;color:rgba(255,255,255,0.95);font-variant-numeric:tabular-nums;min-width:34px;text-align:right;line-height:1;';"
+          + "    hud.appendChild(iconEl);hud.appendChild(track);hud.appendChild(valEl);"
+          + "    var fs=document.fullscreenElement||document.webkitFullscreenElement;"
+          + "    var host=(fs&&fs.tagName!=='VIDEO')?fs:(document.body||document.documentElement);"
+          + "    if(host)host.appendChild(hud);"
+          + "    return hud;"
+          + "  }"
+          + "  function paintHud(kind,val){"
+          + "    var el=ensureHud();if(!el)return;"
+          + "    var fs=document.fullscreenElement||document.webkitFullscreenElement;"
+          + "    var host=(fs&&fs.tagName!=='VIDEO')?fs:(document.body||document.documentElement);"
+          + "    if(host&&el.parentNode!==host)host.appendChild(el);"
+          + "    var c=clamp01(val),pct=Math.round(c*100);"
+          + "    fillEl.style.transform='scaleX('+c.toFixed(4)+')';"
+          + "    valEl.textContent=pct+'%';"
+          + "    if(kind==='volume'){"
+          + "      iconEl.style.color=pct===0?'rgba(255,255,255,0.55)':'#ffffff';"
+          + "      fillEl.style.background=pct===0?'rgba(255,255,255,0.45)':'linear-gradient(90deg,#f97316,#fb7185)';"
+          + "      var k=pct===0?'vm':(pct<=50?'vl':'vh');"
+          + "      if(k!==lastKey){lastKey=k;iconEl.innerHTML=ICONS[k];}"
+          + "    }else{"
+          + "      iconEl.style.color='#fde047';"
+          + "      fillEl.style.background='linear-gradient(90deg,#f59e0b,#fde047)';"
+          + "      var k=pct<34?'bl':(pct<=67?'bm':'bh');"
+          + "      if(k!==lastKey){lastKey=k;iconEl.innerHTML=ICONS[k];}"
+          + "    }"
+          + "    clearTimeout(hideTimer);"
+          + "    el.style.opacity='1';el.style.transform='translate3d(-50%,0,0) scale(1)';"
+          + "  }"
+          + "  function hideHud(){clearTimeout(hideTimer);hideTimer=setTimeout(function(){if(hud){hud.style.opacity='0';hud.style.transform='translate3d(-50%,-8px,0) scale(0.92)';}},850);}"
+          + "  function bindVideo(v){"
+          + "    if(!v||v.__lbGestureBound)return;"
+          + "    if(document.getElementById('gesture-hud'))return;"
+          + "    v.__lbGestureBound=true;"
+          + "    try{v.style.touchAction='none';}catch(e){}"
+          + "    var vr=v.getBoundingClientRect();"
+          + "    var p=v.parentElement;"
+          + "    var pr=(p&&p!==document.body&&p!==document.documentElement)?p.getBoundingClientRect():null;"
+          + "    var target=(pr&&pr.width>=vr.width&&pr.height<=Math.max(vr.height*1.35,vr.height+60))?p:v;"
+          + "    if(target.__lbTargetBound)return;target.__lbTargetBound=true;"
+          + "    target.addEventListener('touchmove',function(e){if(sg&&sg.active&&e.cancelable)e.preventDefault();},{passive:false});"
+          + "    var sg=null,raf=0;"
+          + "    function readStart(kind){"
+          + "      if(kind==='volume'){return hasNativeHost()?window.__LocalBuilderNative.getVolume():(v.muted?0:v.volume);}"
+          + "      return hasNativeHost()?window.__LocalBuilderNative.getBrightness():0.5;"
+          + "    }"
+          + "    function applyVal(kind,val){"
+          + "      if(kind==='volume'){"
+          + "        if(hasNativeHost())window.__LocalBuilderNative.setVolume(val);"
+          + "        else{try{v.volume=val;if(val>0&&v.muted)v.muted=false;}catch(e){}}"
+          + "      }else{"
+          + "        if(hasNativeHost())window.__LocalBuilderNative.setBrightness(val);"
+          + "      }"
+          + "    }"
+          + "    function tick(){raf=0;if(!sg||!sg.active)return;var d=sg.t-sg.r;sg.r=Math.abs(d)<0.002?sg.t:sg.r+d*0.55;applyVal(sg.kind,sg.r);paintHud(sg.kind,sg.r);if(Math.abs(sg.t-sg.r)>=0.002)raf=requestAnimationFrame(tick);}"
+          + "    target.addEventListener('pointerdown',function(e){"
+          + "      if(document.getElementById('gesture-hud'))return;"
+          + "      if(e.pointerType==='mouse')return;"
+          + "      if(e.target&&e.target.closest&&e.target.closest('button,input,select,a,.controls'))return;"
+          + "      var r=target.getBoundingClientRect();if(!r.width||!r.height)return;"
+          + "      if(target.tagName==='VIDEO'&&e.clientY>r.bottom-52)return;"
+          + "      try{if(window.__LocalBuilderNative&&window.__LocalBuilderNative.setGestureActive)window.__LocalBuilderNative.setGestureActive(true);}catch(_){}"
+          + "      var kind=((e.clientX-r.left)/r.width)<0.5?'brightness':'volume';"
+          + "      var cur=readStart(kind);"
+          + "      sg={id:e.pointerId,kind:kind,sx:e.clientX,sy:e.clientY,h:r.height,active:false,s:cur,t:cur,r:cur};"
+          + "    },{passive:true});"
+          + "    target.addEventListener('pointermove',function(e){"
+          + "      if(!sg||e.pointerId!==sg.id)return;"
+          + "      var dx=e.clientX-sg.sx,dy=sg.sy-e.clientY;"
+          + "      if(!sg.active){"
+          + "        if(Math.abs(dy)>=12&&Math.abs(dy)>Math.abs(dx)*1.3){"
+          + "          sg.active=true;sg.sx=e.clientX;sg.sy=e.clientY;sg.s=readStart(sg.kind);sg.t=sg.s;sg.r=sg.s;"
+          + "          paintHud(sg.kind,sg.s);"
+          + "        }else if(Math.abs(dx)>=14&&Math.abs(dx)>Math.abs(dy)*1.2){sg=null;return;}"
+          + "      }"
+          + "      if(sg&&sg.active){"
+          + "        var up=sg.sy-e.clientY,travel=Math.max(120,Math.min(240,sg.h*0.72));"
+          + "        sg.t=clamp01(sg.s+up/travel);"
+          + "        if(!raf)raf=requestAnimationFrame(tick);"
+          + "        if(e.cancelable)e.preventDefault();"
+          + "      }"
+          + "    },{passive:false});"
+          + "    function end(e,commit){try{if(window.__LocalBuilderNative&&window.__LocalBuilderNative.setGestureActive)window.__LocalBuilderNative.setGestureActive(false);}catch(_){}if(!sg||e.pointerId!==sg.id)return;if(raf){cancelAnimationFrame(raf);raf=0;}if(sg.active){if(commit){applyVal(sg.kind,sg.t);paintHud(sg.kind,sg.t);}hideHud();}sg=null;}"
+          + "    target.addEventListener('pointerup',function(e){end(e,true);});"
+          + "    target.addEventListener('pointercancel',function(e){end(e,false);});"
+          + "  }"
+          + "  function scan(){if(document.getElementById('gesture-hud'))return;var list=document.querySelectorAll('video');for(var i=0;i<list.length;i++)bindVideo(list[i]);}"
+          + "  scan();"
+          + "  try{new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});}catch(e){}"
+          + "})()";
+
     private static final int REQ_STARTUP_PERMS = 100;
     private static final int REQ_WEB_PERMS = 101;
     private static final int REQ_GEO_PERMS = 102;
@@ -327,6 +461,7 @@ public class MainActivity extends Activity {
     private boolean pendingCameraCaptureVideo = false;
     private WebChromeClient.FileChooserParams pendingFileChooserParams;
     private volatile long explicitCaptureTimestamp = 0L;
+    private volatile boolean suppressPullForGesture = false;
 
     private ConnectivityManager.NetworkCallback networkCallback;
 
@@ -375,6 +510,16 @@ public class MainActivity extends Activity {
             webView = null;
         }
         super.onDestroy();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        boolean res = super.dispatchTouchEvent(ev);
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            suppressPullForGesture = false;
+        }
+        return res;
     }
 
     @Override
@@ -457,6 +602,108 @@ public class MainActivity extends Activity {
         public void setCaptureMode() {
             explicitCaptureTimestamp = System.currentTimeMillis();
         }
+
+        @JavascriptInterface
+        public void setGestureActive(boolean active) {
+            suppressPullForGesture = active;
+        }
+
+        @JavascriptInterface
+        public float getVolume() {
+            return readSystemVolumeLevel();
+        }
+
+        @JavascriptInterface
+        public void setVolume(float level) {
+            applySystemVolumeLevel(level);
+        }
+
+        @JavascriptInterface
+        public float getBrightness() {
+            return readScreenBrightnessLevel();
+        }
+
+        @JavascriptInterface
+        public void setBrightness(float level) {
+            applyScreenBrightnessLevel(level);
+        }
+
+        @JavascriptInterface
+        public void resetBrightness() {
+            resetScreenBrightnessLevel();
+        }
+    }
+
+    private float readSystemVolumeLevel() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return 1.0f;
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            if (max <= 0) return 1.0f;
+            int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            return Math.max(0f, Math.min(1f, (float) cur / (float) max));
+        } catch (Exception e) {
+            return 1.0f;
+        }
+    }
+
+    private void applySystemVolumeLevel(float level) {
+        final float clamped = Math.max(0f, Math.min(1f, level));
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            if (max <= 0) return;
+            int target = Math.round(clamped * max);
+            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) != target) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private float readScreenBrightnessLevel() {
+        try {
+            Window w = getWindow();
+            if (w != null) {
+                WindowManager.LayoutParams lp = w.getAttributes();
+                if (lp != null && lp.screenBrightness >= 0f) {
+                    return Math.max(0.01f, Math.min(1f, lp.screenBrightness));
+                }
+            }
+            int sys = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+            float scale = sys > 1023 ? 4095f : (sys > 255 ? 1023f : 255f);
+            return Math.max(0.01f, Math.min(1f, sys / scale));
+        } catch (Exception e) {
+            return 0.5f;
+        }
+    }
+
+    private void applyScreenBrightnessLevel(float level) {
+        final float clamped = Math.max(0.01f, Math.min(1f, level));
+        runOnUiThread(() -> {
+            try {
+                Window w = getWindow();
+                if (w == null) return;
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.screenBrightness = clamped;
+                w.setAttributes(lp);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void resetScreenBrightnessLevel() {
+        runOnUiThread(() -> {
+            try {
+                Window w = getWindow();
+                if (w == null) return;
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                w.setAttributes(lp);
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     /**
@@ -541,7 +788,9 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
             config = new JSONObject();
         }
-        pullToRefreshEnabled = config.optBoolean("pullToRefresh", true);
+        String webUrlVal = config.optString("webUrl", "").trim();
+        boolean hasWebUrl = !webUrlVal.isEmpty() && !"null".equals(webUrlVal);
+        pullToRefreshEnabled = hasWebUrl && config.optBoolean("pullToRefresh", true);
         loadingBarEnabled = config.optBoolean("showLoadingBar", true);
         offlineCacheEnabled = config.optBoolean("offlineCache", true);
         historyNavigation = config.optBoolean("enableHistoryNavigation", true);
@@ -604,6 +853,7 @@ public class MainActivity extends Activity {
 
         webView = new WebView(this);
         refreshLayout = new PullToRefreshLayout(this, webView);
+        refreshLayout.setShouldBlockPull(() -> suppressPullForGesture);
         refreshLayout.setEnabledPull(pullToRefreshEnabled);
         refreshLayout.setOnRefreshListener(() -> {
             if (offlineView.getVisibility() == View.VISIBLE) {
@@ -1016,6 +1266,7 @@ public class MainActivity extends Activity {
             // Wire the page's own exit dialog buttons to the native exit action.
             view.evaluateJavascript(EXIT_BRIDGE_JS, null);
             view.evaluateJavascript(M3_EXIT_DIALOG_JS, null);
+            view.evaluateJavascript(MEDIA_GESTURE_BRIDGE_JS, null);
             if (!mainFrameFailed) {
                 showOffline(false);
                 failedUrl = null;
@@ -1144,17 +1395,35 @@ public class MainActivity extends Activity {
             callback.onCustomViewHidden();
             return;
         }
-        customView = view;
+        FullscreenGestureHost host = new FullscreenGestureHost(this);
+        host.setBackgroundColor(Color.BLACK);
+        view.setBackgroundColor(Color.BLACK);
+        host.addView(view, 0, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        customView = host;
         customViewCallback = callback;
         orientationBeforeFullscreen = getRequestedOrientation();
         refreshLayout.setEnabledPull(false);
 
         FrameLayout decor = (FrameLayout) getWindow().getDecorView();
-        view.setBackgroundColor(Color.BLACK);
-        decor.addView(view, new FrameLayout.LayoutParams(
+        decor.addView(host, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applySystemBars(true);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "(function(){var fs=document.fullscreenElement||document.webkitFullscreenElement;"
+                  + "if(document.getElementById('gesture-hud'))return 'WEB';"
+                  + "if(fs&&fs.tagName!=='VIDEO'&&fs.querySelector&&fs.querySelector('video'))return 'WEB';"
+                  + "return 'NATIVE';})()",
+                    value -> {
+                        if (customView == host) {
+                            host.setGesturesEnabled(value == null || !value.contains("WEB"));
+                        }
+                    });
+        }
     }
 
     private void hideCustomView() {
@@ -1169,6 +1438,198 @@ public class MainActivity extends Activity {
         setRequestedOrientation(orientationBeforeFullscreen);
         refreshLayout.setEnabledPull(pullToRefreshEnabled);
         applySystemBars(false);
+    }
+
+    /**
+     * Native fullscreen wrapper for default HTML5 <video> fullscreen (WebChromeClient.onShowCustomView).
+     * Adds smooth left-side screen brightness & right-side volume slide gestures with a frosted pill HUD
+     * whenever the page itself isn't already rendering a custom HTML player overlay.
+     */
+    private class FullscreenGestureHost extends FrameLayout {
+        private final int touchSlop;
+        private final LinearLayout hud;
+        private final TextView hudIcon;
+        private final View hudFill;
+        private final TextView hudPct;
+        private final Runnable hideRunnable;
+
+        private boolean gesturesEnabled = true;
+        private boolean dragging = false;
+        private boolean ignoreTouch = false;
+        private boolean isBrightness = false;
+        private float startX;
+        private float startY;
+        private float dragAnchorY;
+        private float startLevel;
+
+        FullscreenGestureHost(Context context) {
+            super(context);
+            touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+
+            hud = new LinearLayout(context);
+            hud.setOrientation(LinearLayout.HORIZONTAL);
+            hud.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setColor(Color.parseColor("#CC141216"));
+            pillBg.setCornerRadius(dp(999));
+            pillBg.setStroke(Math.max(1, dp(1)), Color.parseColor("#29FFFFFF"));
+            hud.setBackground(pillBg);
+            hud.setElevation(dp(8));
+            hud.setPadding(dp(14), dp(8), dp(14), dp(8));
+            hud.setAlpha(0f);
+            hud.setTranslationY(-dp(8));
+            hud.setScaleX(0.92f);
+            hud.setScaleY(0.92f);
+            hud.setVisibility(GONE);
+
+            hudIcon = new TextView(context);
+            hudIcon.setTextSize(14f);
+            hudIcon.setTypeface(Typeface.DEFAULT_BOLD);
+            hudIcon.setPadding(0, 0, dp(8), 0);
+            hud.addView(hudIcon);
+
+            FrameLayout track = new FrameLayout(context);
+            GradientDrawable trackBg = new GradientDrawable();
+            trackBg.setColor(Color.parseColor("#38FFFFFF"));
+            trackBg.setCornerRadius(dp(999));
+            track.setBackground(trackBg);
+            track.setClipToOutline(true);
+
+            hudFill = new View(context);
+            GradientDrawable fillBg = new GradientDrawable();
+            fillBg.setColor(Color.WHITE);
+            fillBg.setCornerRadius(dp(999));
+            hudFill.setBackground(fillBg);
+            hudFill.setPivotX(0f);
+            track.addView(hudFill, new LayoutParams(dp(96), dp(5)));
+            hud.addView(track, new LinearLayout.LayoutParams(dp(96), dp(5)));
+
+            hudPct = new TextView(context);
+            hudPct.setTextSize(12f);
+            hudPct.setTypeface(Typeface.DEFAULT_BOLD);
+            hudPct.setTextColor(Color.parseColor("#F4FFFFFF"));
+            hudPct.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            hudPct.setMinWidth(dp(40));
+            hud.addView(hudPct);
+
+            LayoutParams hudLp = new LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hudLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            hudLp.topMargin = dp(18);
+            addView(hud, hudLp);
+
+            hideRunnable = () -> hud.animate()
+                    .alpha(0f)
+                    .translationY(-dp(8))
+                    .scaleX(0.92f)
+                    .scaleY(0.92f)
+                    .setDuration(180)
+                    .withEndAction(() -> hud.setVisibility(GONE))
+                    .start();
+        }
+
+        void setGesturesEnabled(boolean enabled) {
+            gesturesEnabled = enabled;
+            if (!enabled) {
+                dragging = false;
+                removeCallbacks(hideRunnable);
+                hud.setVisibility(GONE);
+            }
+        }
+
+        private void updateHud(boolean brightness, float level) {
+            removeCallbacks(hideRunnable);
+            float c = Math.max(0f, Math.min(1f, level));
+            int pct = Math.round(c * 100f);
+            hudIcon.setText(brightness ? "\u2600" : (pct == 0 ? "\uD83D\uDD07" : "\uD83D\uDD0A"));
+            hudIcon.setTextColor(brightness
+                    ? Color.parseColor("#FDE047")
+                    : Color.parseColor(pct == 0 ? "#8CFFFFFF" : "#FFFFFF"));
+
+            GradientDrawable fillBg = (GradientDrawable) hudFill.getBackground();
+            fillBg.setColor(brightness
+                    ? Color.parseColor("#FBBF24")
+                    : Color.parseColor(pct == 0 ? "#73FFFFFF" : "#F0514B"));
+            hudFill.setScaleX(c);
+            hudPct.setText(pct + "%");
+
+            if (hud.getVisibility() != VISIBLE) {
+                hud.setVisibility(VISIBLE);
+                hud.animate().cancel();
+                hud.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(180)
+                        .start();
+            }
+        }
+
+        private void hideHudSoon() {
+            removeCallbacks(hideRunnable);
+            postDelayed(hideRunnable, 850L);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (!gesturesEnabled) return false;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startX = ev.getX();
+                    startY = ev.getY();
+                    dragging = false;
+                    ignoreTouch = getHeight() > 0 && startY > getHeight() - dp(64);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (ignoreTouch) break;
+                    float dx = Math.abs(ev.getX() - startX);
+                    float dy = Math.abs(ev.getY() - startY);
+                    if (dy >= touchSlop && dy > dx * 1.3f) {
+                        dragging = true;
+                        isBrightness = startX < getWidth() * 0.5f;
+                        startLevel = isBrightness ? readScreenBrightnessLevel() : readSystemVolumeLevel();
+                        dragAnchorY = ev.getY();
+                        updateHud(isBrightness, startLevel);
+                        return true;
+                    }
+                    if (dx >= touchSlop * 1.5f && dx > dy * 1.2f) {
+                        ignoreTouch = true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    ignoreTouch = false;
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (!dragging) return super.onTouchEvent(ev);
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE:
+                    float travel = Math.max(dp(120), Math.min(dp(240), getHeight() * 0.72f));
+                    float minVal = isBrightness ? 0.01f : 0f;
+                    float next = Math.max(minVal, Math.min(1f, startLevel + (dragAnchorY - ev.getY()) / travel));
+                    if (isBrightness) applyScreenBrightnessLevel(next);
+                    else applySystemVolumeLevel(next);
+                    updateHud(isBrightness, next);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    ignoreTouch = false;
+                    hideHudSoon();
+                    return true;
+                default:
+                    return true;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ permissions
@@ -1430,6 +1891,10 @@ public class MainActivity extends Activity {
         void onRefresh();
     }
 
+    interface PullBlocker {
+        boolean isBlocked();
+    }
+
     /**
      * Minimal dependency-free pull-to-refresh container. Intercepts a downward
      * drag only when the WebView is already scrolled to the very top.
@@ -1443,6 +1908,7 @@ public class MainActivity extends Activity {
         private final int maxDistance;
 
         private OnRefreshListener listener;
+        private PullBlocker pullBlocker;
         private boolean enabledPull = true;
         private boolean refreshing = false;
         private boolean dragging = false;
@@ -1484,6 +1950,10 @@ public class MainActivity extends Activity {
             listener = l;
         }
 
+        void setShouldBlockPull(PullBlocker b) {
+            pullBlocker = b;
+        }
+
         void setEnabledPull(boolean enabled) {
             enabledPull = enabled;
             if (!enabled) setRefreshing(false);
@@ -1521,6 +1991,7 @@ public class MainActivity extends Activity {
         @Override
         public boolean onInterceptTouchEvent(MotionEvent ev) {
             if (!enabledPull || refreshing) return false;
+            if (pullBlocker != null && pullBlocker.isBlocked()) return false;
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     startX = ev.getX();

@@ -130,6 +130,7 @@ class LocalBuildEngine {
         message: 'Applying native Android feature conversion bridge to web assets...',
       );
       final isWebsiteProject = configuration.webUrl != null && configuration.webUrl!.isNotEmpty;
+      bool hasNativeMediaGestures = false;
       try {
         if (isWebsiteProject) {
           log('Native Conversion', 'Website URL project: skipping HTML/JS conversion (remote site is loaded as-is).');
@@ -147,6 +148,23 @@ class LocalBuildEngine {
             findings: conversionPlan.findings.map((f) => f.copyWith(isApproved: true)).toList(),
           );
           await conversionRepo.saveConversionPlan(conversionPlan);
+        } else if (!conversionPlan.findings.any((f) => f.id.startsWith('media_gestures_'))) {
+          // Backfill newly supported media volume & brightness findings into existing saved plans
+          final freshPlan = await NativeFeatureAnalyzer.analyzeProject(
+            sourceDir: genResult.wwwDir,
+            project: project,
+          );
+          final mediaFindings = freshPlan.findings
+              .where((f) => f.id.startsWith('media_gestures_'))
+              .map((f) => f.copyWith(isApproved: true))
+              .toList();
+          if (mediaFindings.isNotEmpty) {
+            conversionPlan = conversionPlan.copyWith(
+              findings: [...conversionPlan.findings, ...mediaFindings],
+              updatedAt: DateTime.now(),
+            );
+            await conversionRepo.saveConversionPlan(conversionPlan);
+          }
         }
 
         final transformSummary = await NativeCodeTransformer.transformDirectory(
@@ -154,9 +172,12 @@ class LocalBuildEngine {
           plan: conversionPlan,
           configuration: configuration,
         );
+        hasNativeMediaGestures = conversionPlan.findings.any(
+          (f) => f.isApproved && f.isCompatible && f.id.startsWith('media_gestures_'),
+        );
         log(
           'Native Conversion',
-          'Applied native conversion: ${transformSummary.findingsConverted} features converted across ${transformSummary.filesModified} files (bridge injected: ${transformSummary.bridgeScriptInjected}).',
+          'Applied native conversion: ${transformSummary.findingsConverted} features converted across ${transformSummary.filesModified} files (bridge injected: ${transformSummary.bridgeScriptInjected}, media gestures: $hasNativeMediaGestures).',
         );
       } on _SkipConversion {
         // intentionally skipped
@@ -239,8 +260,12 @@ class LocalBuildEngine {
 
         final unsignedOutputFile = File(p.join(buildsDir.path, 'unsigned_$outputFileName'));
 
-        // Load base runtime template (dedicated native WebView runtime for Website URL projects)
-        final baseBytes = await _loadBaseRuntimeApk(isWebsiteProject: isWebsiteProject);
+        // Load base runtime template (website runtime for URL projects or local HTML/ZIP apps with media/brightness/volume)
+        final useWebsiteRuntime = isWebsiteProject || hasNativeMediaGestures;
+        if (hasNativeMediaGestures && !isWebsiteProject) {
+          log('Packaging', 'HTML/ZIP media volume & brightness detected: using native media runtime template.');
+        }
+        final baseBytes = await _loadBaseRuntimeApk(isWebsiteProject: useWebsiteRuntime);
         final baseArchive = ZipDecoder().decodeBytes(baseBytes);
         final outputArchive = Archive();
 

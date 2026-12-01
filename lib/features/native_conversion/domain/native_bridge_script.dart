@@ -10,7 +10,10 @@ class NativeBridgeScript {
   static const String bridgeFileName = 'native_feature_bridge.js';
 
   /// Returns the complete client-side JavaScript content.
-  static String generate({ProjectConfiguration? configuration}) {
+  static String generate({
+    ProjectConfiguration? configuration,
+    bool enableMediaGestures = false,
+  }) {
     final preserveHtmlExitDialog = configuration?.preserveHtmlExitDialog ?? true;
     // Invariant: preserve and material may never both be on. Both off is valid.
     final useNativeExitDialog =
@@ -23,6 +26,7 @@ class NativeBridgeScript {
     useNativeExitDialog: $useNativeExitDialog,
     preserveHtmlExitDialog: $preserveHtmlExitDialog,
     enableHistoryNavigation: $enableHistoryNavigation,
+    enableMediaGestures: $enableMediaGestures,
   };
 ''';
 
@@ -1583,6 +1587,327 @@ class NativeBridgeScript {
         }
       } catch (_) {}
     });
+  })();
+
+  // 15. NATIVE VOLUME & SCREEN BRIGHTNESS BRIDGE + AUTO VIDEO SLIDE GESTURES
+  (function() {
+    if (window.__lbMediaGesturesReady) return;
+    window.__lbMediaGesturesReady = true;
+
+    function clamp01(v) {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0.5;
+    }
+    function hasNativeMedia() {
+      return !!(window.__LocalBuilderNative &&
+          typeof window.__LocalBuilderNative.setBrightness === 'function' &&
+          typeof window.__LocalBuilderNative.setVolume === 'function');
+    }
+
+    let fallbackBrightness = 0.5;
+    let fallbackVolume = 1;
+    let dimOverlay = null;
+
+    function ensureDimOverlay() {
+      if (dimOverlay && dimOverlay.parentNode) return dimOverlay;
+      dimOverlay = document.createElement('div');
+      dimOverlay.id = '__lb_brightness_dim__';
+      dimOverlay.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:2147483644;will-change:opacity;';
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      const host = (fs && fs.tagName !== 'VIDEO') ? fs : (document.body || document.documentElement);
+      if (host) host.appendChild(dimOverlay);
+      return dimOverlay;
+    }
+
+    function applyFallbackBrightness(val) {
+      fallbackBrightness = clamp01(val);
+      const ov = ensureDimOverlay();
+      if (!ov) return;
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      const host = (fs && fs.tagName !== 'VIDEO') ? fs : (document.body || document.documentElement);
+      if (host && ov.parentNode !== host) host.appendChild(ov);
+      if (fallbackBrightness < 0.5) {
+        ov.style.opacity = (((0.5 - fallbackBrightness) / 0.5) * 0.85).toFixed(3);
+      } else {
+        ov.style.opacity = '0';
+      }
+      const videos = document.querySelectorAll('video');
+      for (let i = 0; i < videos.length; i++) {
+        if (fallbackBrightness > 0.505) {
+          const boost = 1 + ((fallbackBrightness - 0.5) / 0.5) * 0.45;
+          videos[i].style.filter = 'brightness(' + boost.toFixed(3) + ')';
+        } else if (videos[i].style.filter) {
+          videos[i].style.filter = '';
+        }
+      }
+    }
+
+    function setVolume(val) {
+      const c = clamp01(val);
+      fallbackVolume = c;
+      if (hasNativeMedia()) {
+        try { window.__LocalBuilderNative.setVolume(c); return c; } catch (_) {}
+      }
+      const videos = document.querySelectorAll('video');
+      for (let i = 0; i < videos.length; i++) {
+        try {
+          videos[i].volume = c;
+          if (c > 0 && videos[i].muted) videos[i].muted = false;
+        } catch (_) {}
+      }
+      return c;
+    }
+
+    function getVolume() {
+      if (hasNativeMedia()) {
+        try {
+          const v = window.__LocalBuilderNative.getVolume();
+          if (typeof v === 'number' && Number.isFinite(v)) return clamp01(v);
+        } catch (_) {}
+      }
+      const firstVideo = document.querySelector('video');
+      if (firstVideo) return firstVideo.muted ? 0 : clamp01(firstVideo.volume);
+      return fallbackVolume;
+    }
+
+    function setBrightness(val) {
+      const c = Math.max(0.01, clamp01(val));
+      if (hasNativeMedia()) {
+        try { window.__LocalBuilderNative.setBrightness(c); return c; } catch (_) {}
+      }
+      applyFallbackBrightness(val);
+      return c;
+    }
+
+    function getBrightness() {
+      if (hasNativeMedia()) {
+        try {
+          const b = window.__LocalBuilderNative.getBrightness();
+          if (typeof b === 'number' && Number.isFinite(b)) return clamp01(b);
+        } catch (_) {}
+      }
+      return fallbackBrightness;
+    }
+
+    function resetBrightness() {
+      if (hasNativeMedia() && typeof window.__LocalBuilderNative.resetBrightness === 'function') {
+        try { window.__LocalBuilderNative.resetBrightness(); return; } catch (_) {}
+      }
+      applyFallbackBrightness(0.5);
+    }
+
+    try {
+      if (!window.AndroidBridge) window.AndroidBridge = {};
+      if (typeof window.AndroidBridge.setVolume !== 'function') window.AndroidBridge.setVolume = setVolume;
+      if (typeof window.AndroidBridge.getVolume !== 'function') window.AndroidBridge.getVolume = getVolume;
+      if (typeof window.AndroidBridge.setBrightness !== 'function') window.AndroidBridge.setBrightness = setBrightness;
+      if (typeof window.AndroidBridge.getBrightness !== 'function') window.AndroidBridge.getBrightness = getBrightness;
+      if (typeof window.AndroidBridge.resetBrightness !== 'function') window.AndroidBridge.resetBrightness = resetBrightness;
+    } catch (_) {}
+
+    Object.assign(window.NativeApp, {
+      setVolume: setVolume,
+      getVolume: getVolume,
+      setBrightness: setBrightness,
+      getBrightness: getBrightness,
+      resetBrightness: resetBrightness,
+    });
+
+    if (!bridgeConfig.enableMediaGestures) return;
+
+    const ICONS = {
+      vm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>',
+      vl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>',
+      vh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.4a9.5 9.5 0 0 1 0 13.2"/></svg>',
+      bl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21"/></svg>',
+      bm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></svg>',
+      bh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5" fill="currentColor" fill-opacity=".22"/><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>',
+    };
+
+    let hud = null;
+    let iconEl = null;
+    let fillEl = null;
+    let valEl = null;
+    let hideTimer = null;
+    let lastKey = '';
+
+    function ensureHud() {
+      if (hud && hud.parentNode) return hud;
+      hud = document.createElement('div');
+      hud.id = '__lb_media_hud__';
+      hud.style.cssText = 'position:fixed;top:18px;left:50%;z-index:2147483646;display:flex;align-items:center;gap:9px;padding:8px 14px;border-radius:999px;background:rgba(18,18,22,0.78);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);border:1px solid rgba(255,255,255,0.16);box-shadow:0 10px 28px rgba(0,0,0,0.45);opacity:0;pointer-events:none;transform:translate3d(-50%,-8px,0) scale(0.92);transition:opacity 0.2s cubic-bezier(0.22,1,0.36,1),transform 0.26s cubic-bezier(0.34,1.56,0.64,1);font-family:system-ui,-apple-system,Roboto,sans-serif;';
+      iconEl = document.createElement('span');
+      iconEl.style.cssText = 'width:18px;height:18px;flex:0 0 auto;display:grid;place-items:center;color:#fff;';
+      const track = document.createElement('div');
+      track.style.cssText = 'position:relative;width:96px;height:5px;flex:0 0 auto;border-radius:999px;background:rgba(255,255,255,0.22);overflow:hidden;';
+      fillEl = document.createElement('div');
+      fillEl.style.cssText = 'width:100%;height:100%;border-radius:inherit;transform-origin:left center;transform:scaleX(0);will-change:transform;';
+      track.appendChild(fillEl);
+      valEl = document.createElement('span');
+      valEl.style.cssText = 'font-size:11.5px;font-weight:700;color:rgba(255,255,255,0.95);font-variant-numeric:tabular-nums;min-width:34px;text-align:right;line-height:1;';
+      hud.appendChild(iconEl);
+      hud.appendChild(track);
+      hud.appendChild(valEl);
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      const host = (fs && fs.tagName !== 'VIDEO') ? fs : (document.body || document.documentElement);
+      if (host) host.appendChild(hud);
+      return hud;
+    }
+
+    function paintHud(kind, val) {
+      const el = ensureHud();
+      if (!el) return;
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      const host = (fs && fs.tagName !== 'VIDEO') ? fs : (document.body || document.documentElement);
+      if (host && el.parentNode !== host) host.appendChild(el);
+      const c = clamp01(val);
+      const pct = Math.round(c * 100);
+      fillEl.style.transform = 'scaleX(' + c.toFixed(4) + ')';
+      valEl.textContent = pct + '%';
+      let k;
+      if (kind === 'volume') {
+        iconEl.style.color = pct === 0 ? 'rgba(255,255,255,0.55)' : '#ffffff';
+        fillEl.style.background = pct === 0 ? 'rgba(255,255,255,0.45)' : 'linear-gradient(90deg,#f97316,#fb7185)';
+        k = pct === 0 ? 'vm' : (pct <= 50 ? 'vl' : 'vh');
+      } else {
+        iconEl.style.color = '#fde047';
+        fillEl.style.background = 'linear-gradient(90deg,#f59e0b,#fde047)';
+        k = pct < 34 ? 'bl' : (pct <= 67 ? 'bm' : 'bh');
+      }
+      if (k !== lastKey) {
+        lastKey = k;
+        iconEl.innerHTML = ICONS[k];
+      }
+      clearTimeout(hideTimer);
+      el.style.opacity = '1';
+      el.style.transform = 'translate3d(-50%,0,0) scale(1)';
+    }
+
+    function hideHud() {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(function() {
+        if (hud) {
+          hud.style.opacity = '0';
+          hud.style.transform = 'translate3d(-50%,-8px,0) scale(0.92)';
+        }
+      }, 850);
+    }
+
+    function bindVideo(v) {
+      if (!v || v.__lbGestureBound) return;
+      if (document.getElementById('gesture-hud')) return;
+      v.__lbGestureBound = true;
+      try { v.style.touchAction = 'none'; } catch (_) {}
+      const vr = v.getBoundingClientRect();
+      const parent = v.parentElement;
+      const pr = (parent && parent !== document.body && parent !== document.documentElement)
+          ? parent.getBoundingClientRect()
+          : null;
+      const target = (pr && pr.width >= vr.width && pr.height <= Math.max(vr.height * 1.35, vr.height + 60))
+          ? parent
+          : v;
+      if (target.__lbTargetBound) return;
+      target.__lbTargetBound = true;
+
+      let sg = null;
+      let raf = 0;
+
+      target.addEventListener('touchmove', function(e) {
+        if (sg && sg.active && e.cancelable) e.preventDefault();
+      }, { passive: false });
+
+      function readStart(kind) {
+        return kind === 'volume' ? getVolume() : getBrightness();
+      }
+      function applyVal(kind, val) {
+        if (kind === 'volume') setVolume(val);
+        else setBrightness(val);
+      }
+      function tick() {
+        raf = 0;
+        if (!sg || !sg.active) return;
+        const d = sg.t - sg.r;
+        sg.r = Math.abs(d) < 0.002 ? sg.t : sg.r + d * 0.55;
+        applyVal(sg.kind, sg.r);
+        paintHud(sg.kind, sg.r);
+        if (Math.abs(sg.t - sg.r) >= 0.002) raf = requestAnimationFrame(tick);
+      }
+
+      target.addEventListener('pointerdown', function(e) {
+        if (document.getElementById('gesture-hud')) return;
+        if (e.pointerType === 'mouse') return;
+        if (e.target && e.target.closest && e.target.closest('button,input,select,a,.controls')) return;
+        const r = target.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        if (target.tagName === 'VIDEO' && e.clientY > r.bottom - 52) return;
+        try {
+          if (window.__LocalBuilderNative && typeof window.__LocalBuilderNative.setGestureActive === 'function') {
+            window.__LocalBuilderNative.setGestureActive(true);
+          }
+        } catch (_) {}
+        const kind = ((e.clientX - r.left) / r.width) < 0.5 ? 'brightness' : 'volume';
+        const cur = readStart(kind);
+        sg = { id: e.pointerId, kind, sx: e.clientX, sy: e.clientY, h: r.height, active: false, s: cur, t: cur, r: cur };
+      }, { passive: true });
+
+      target.addEventListener('pointermove', function(e) {
+        if (!sg || e.pointerId !== sg.id) return;
+        const dx = e.clientX - sg.sx;
+        const dy = sg.sy - e.clientY;
+        if (!sg.active) {
+          if (Math.abs(dy) >= 12 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+            sg.active = true;
+            sg.sx = e.clientX;
+            sg.sy = e.clientY;
+            sg.s = readStart(sg.kind);
+            sg.t = sg.s;
+            sg.r = sg.s;
+            paintHud(sg.kind, sg.s);
+          } else if (Math.abs(dx) >= 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            sg = null;
+            return;
+          }
+        }
+        if (sg && sg.active) {
+          const up = sg.sy - e.clientY;
+          const travel = Math.max(120, Math.min(240, sg.h * 0.72));
+          sg.t = clamp01(sg.s + up / travel);
+          if (!raf) raf = requestAnimationFrame(tick);
+          if (e.cancelable) e.preventDefault();
+        }
+      }, { passive: false });
+
+      function end(e, commit) {
+        try {
+          if (window.__LocalBuilderNative && typeof window.__LocalBuilderNative.setGestureActive === 'function') {
+            window.__LocalBuilderNative.setGestureActive(false);
+          }
+        } catch (_) {}
+        if (!sg || e.pointerId !== sg.id) return;
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        if (sg.active) {
+          if (commit) { applyVal(sg.kind, sg.t); paintHud(sg.kind, sg.t); }
+          hideHud();
+        }
+        sg = null;
+      }
+      target.addEventListener('pointerup', function(e) { end(e, true); });
+      target.addEventListener('pointercancel', function(e) { end(e, false); });
+    }
+
+    function scanVideos() {
+      if (document.getElementById('gesture-hud')) return;
+      const list = document.querySelectorAll('video');
+      for (let i = 0; i < list.length; i++) bindVideo(list[i]);
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', scanVideos);
+    } else {
+      scanVideos();
+    }
+    try {
+      new MutationObserver(scanVideos).observe(document.documentElement, { childList: true, subtree: true });
+    } catch (_) {}
   })();
 
   console.log('[NativeBridge] Native Feature Bridge ready.');

@@ -324,6 +324,36 @@ class JavaScriptCodeAnalyzer {
           ),
         );
       }
+
+      // 10. Media Volume, Screen Brightness & Video Player Gestures
+      if (RegExp(r'\.\s*volume\b').hasMatch(line) ||
+          line.contains('screenBrightness') ||
+          line.contains('setBrightness') ||
+          line.contains('setVolume') ||
+          line.contains('HTMLMediaElement') ||
+          line.contains("createElement('video')") ||
+          line.contains('createElement("video")') ||
+          line.contains('new Hls(') ||
+          line.contains('requestFullscreen') ||
+          line.contains('webkitRequestFullscreen')) {
+        findings.add(
+          DetectedApiFinding(
+            featureName: 'Media Volume & Brightness',
+            suggestedPermission: 'android.permission.MODIFY_AUDIO_SETTINGS',
+            sourceFile: relativePath,
+            lineNumber: lineNum,
+            apiEvidence: RegExp(r'\.\s*volume\b').hasMatch(line) || line.contains('setVolume')
+                ? 'Media volume control'
+                : (line.contains('Brightness') || line.contains('brightness')
+                    ? 'Screen brightness control'
+                    : 'HTML5 Video / Fullscreen player'),
+            codeSnippet: trimmed,
+            explanation: 'Video playback, volume, or brightness API detected; enables native Android volume & screen brightness slide gestures.',
+            confidence: 0.96,
+            isRuntimePermission: false,
+          ),
+        );
+      }
     }
 
     return findings;
