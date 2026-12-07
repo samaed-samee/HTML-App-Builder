@@ -52,6 +52,7 @@ class ProjectConfiguration {
   final bool allowBackup; // default false (Android manifest, build time)
   final bool thirdPartyCookies; // default false (runtime WebView)
   final bool allowMixedContent; // default false (runtime WebView)
+  final bool webContentsDebuggingEnabled; // default false (runtime WebView)
 
   const ProjectConfiguration({
     required this.id,
@@ -95,6 +96,7 @@ class ProjectConfiguration {
     this.allowBackup = false,
     this.thirdPartyCookies = false,
     this.allowMixedContent = false,
+    this.webContentsDebuggingEnabled = false,
   });
 
   /// Material exit dialog is only usable when the HTML exit dialog is not
@@ -136,6 +138,7 @@ class ProjectConfiguration {
     bool? allowBackup,
     bool? thirdPartyCookies,
     bool? allowMixedContent,
+    bool? webContentsDebuggingEnabled,
   }) {
     return ProjectConfiguration(
       id: id ?? this.id,
@@ -171,6 +174,8 @@ class ProjectConfiguration {
       allowBackup: allowBackup ?? this.allowBackup,
       thirdPartyCookies: thirdPartyCookies ?? this.thirdPartyCookies,
       allowMixedContent: allowMixedContent ?? this.allowMixedContent,
+      webContentsDebuggingEnabled:
+          webContentsDebuggingEnabled ?? this.webContentsDebuggingEnabled,
     );
   }
 
@@ -201,6 +206,7 @@ class ProjectConfiguration {
     mergedWebview['allowBackup'] = allowBackup;
     mergedWebview['thirdPartyCookies'] = thirdPartyCookies;
     mergedWebview['allowMixedContent'] = allowMixedContent;
+    mergedWebview['webContentsDebuggingEnabled'] = webContentsDebuggingEnabled;
 
     return {
       'id': id,
@@ -241,6 +247,7 @@ class ProjectConfiguration {
       'allowBackup': allowBackup,
       'thirdPartyCookies': thirdPartyCookies,
       'allowMixedContent': allowMixedContent,
+      'webContentsDebuggingEnabled': webContentsDebuggingEnabled,
       'approvedPermissions': approvedPermissions,
     };
   }
@@ -282,6 +289,8 @@ class ProjectConfiguration {
     final allowBackup = settings['allowBackup'] as bool? ?? false;
     final thirdPartyCookies = settings['thirdPartyCookies'] as bool? ?? false;
     final allowMixedContent = settings['allowMixedContent'] as bool? ?? false;
+    final webContentsDebuggingEnabled =
+        settings['webContentsDebuggingEnabled'] as bool? ?? false;
 
     List<String> approvedPerms = const [
       'android.permission.INTERNET',
@@ -335,6 +344,7 @@ class ProjectConfiguration {
       allowBackup: allowBackup,
       thirdPartyCookies: thirdPartyCookies,
       allowMixedContent: allowMixedContent,
+      webContentsDebuggingEnabled: webContentsDebuggingEnabled,
     );
   }
 }

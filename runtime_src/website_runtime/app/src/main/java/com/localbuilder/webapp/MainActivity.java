@@ -532,9 +532,10 @@ public class MainActivity extends Activity {
     private boolean historyNavigation = true;
     private boolean nativeExitDialog = false;
     private boolean preserveHtmlExitDialog = true;
-    // Security & privacy toggles — the builder defaults both to OFF.
+    // Security & privacy toggles — the builder defaults all to OFF.
     private boolean thirdPartyCookies = false;
     private boolean mixedContentAllowed = false;
+    private boolean webContentsDebuggingEnabled = false;
     private boolean hideStatusBar = false;
     private boolean hideNavigationBar = false;
     private int statusBarColor = Color.parseColor("#212121");
@@ -578,6 +579,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         loadConfig();
+        WebView.setWebContentsDebuggingEnabled(webContentsDebuggingEnabled);
         buildLayout();
         configureWebView();
         applySystemBars(false);
@@ -1295,10 +1297,11 @@ public class MainActivity extends Activity {
         videoGesturesEnabled = config.optBoolean("enableVideoGestures", true);
         historyNavigation = config.optBoolean("enableHistoryNavigation", true);
         preserveHtmlExitDialog = config.optBoolean("preserveHtmlExitDialog", true);
-        // Security & privacy: the builder injects both keys; missing keys stay
+        // Security & privacy: the builder injects these keys; missing keys stay
         // OFF (safe default).
         thirdPartyCookies = config.optBoolean("thirdPartyCookies", false);
         mixedContentAllowed = config.optBoolean("allowMixedContent", false);
+        webContentsDebuggingEnabled = config.optBoolean("webContentsDebuggingEnabled", false);
         // Invariant: preserve and material may never both be on. Both off is valid.
         nativeExitDialog = config.optBoolean("useNativeExitDialog", false) && !preserveHtmlExitDialog;
 

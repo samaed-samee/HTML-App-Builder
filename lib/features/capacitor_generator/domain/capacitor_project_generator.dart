@@ -146,6 +146,9 @@ const config: CapacitorConfig = {
   webDir: 'www',
   server: {
     androidScheme: 'https'$remoteUrlLine
+  },
+  android: {
+    webContentsDebuggingEnabled: ${configuration.webContentsDebuggingEnabled}
   }
 };
 
@@ -165,6 +168,9 @@ export default config;
         'appName': configuration.appName,
         'webDir': 'www',
         'server': serverConfig,
+        'android': {
+          'webContentsDebuggingEnabled': configuration.webContentsDebuggingEnabled,
+        },
       }),
     );
 
@@ -233,6 +239,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -254,6 +261,7 @@ public class MainActivity extends BridgeActivity {
     private boolean useNativeExitDialog = ${configuration.effectiveUseNativeExitDialog};
     private boolean preserveHtmlExitDialog = ${configuration.preserveHtmlExitDialog};
     private boolean enableHistoryNavigation = ${configuration.enableHistoryNavigation};
+    private boolean webContentsDebuggingEnabled = ${configuration.webContentsDebuggingEnabled};
 
     /** VISIBLE when the page is currently showing its own dialog/modal. */
     private static final String DIALOG_PROBE_JS =
@@ -282,6 +290,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         loadDisplayConfig();
+        WebView.setWebContentsDebuggingEnabled(webContentsDebuggingEnabled);
         applyDisplaySettings();
         setupModernBackNavigation();
         try {
@@ -394,6 +403,7 @@ public class MainActivity extends BridgeActivity {
             // Invariant: preserve and material may never both be on. Both off is valid.
             useNativeExitDialog = json.optBoolean("useNativeExitDialog", useNativeExitDialog) && !preserveHtmlExitDialog;
             enableHistoryNavigation = json.optBoolean("enableHistoryNavigation", enableHistoryNavigation);
+            webContentsDebuggingEnabled = json.optBoolean("webContentsDebuggingEnabled", webContentsDebuggingEnabled);
         } catch (Exception ignored) {
         }
     }

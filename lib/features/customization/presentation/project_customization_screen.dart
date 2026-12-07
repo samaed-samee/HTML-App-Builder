@@ -62,10 +62,11 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
   bool _offlineCache = true;
   bool _enableVideoGestures = true;
 
-  // Security & privacy — all three default OFF.
+  // Security & privacy — all default OFF.
   bool _allowBackup = false;
   bool _thirdPartyCookies = false;
   bool _allowMixedContent = false;
+  bool _webContentsDebuggingEnabled = false;
 
   /// Website-only options (pull-to-refresh, loading bar, offline cache) are
   /// shown only for Website URL projects, not File/ZIP imports.
@@ -145,6 +146,7 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
           _allowBackup = config.allowBackup;
           _thirdPartyCookies = config.thirdPartyCookies;
           _allowMixedContent = config.allowMixedContent;
+          _webContentsDebuggingEnabled = config.webContentsDebuggingEnabled;
           _statusBarColorController.text = config.statusBarColor;
           _navigationBarColorController.text = config.navigationBarColor;
           _approvedPermissions =
@@ -251,6 +253,7 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
         allowBackup: _allowBackup,
         thirdPartyCookies: _thirdPartyCookies,
         allowMixedContent: _allowMixedContent,
+        webContentsDebuggingEnabled: _webContentsDebuggingEnabled,
       );
 
       await repo.updateConfiguration(updatedConfig);
@@ -829,8 +832,8 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
                 const SizedBox(height: 8),
                 Text(
                   _isWebsiteProject
-                      ? 'All three stay OFF by default — enable only what your app really needs.'
-                      : 'ZIP builds block third-party cookies and mixed content permanently (secure by default). Only Cloud Backup is optional.',
+                      ? 'All toggles stay OFF by default — enable only what your app really needs.'
+                      : 'ZIP builds block third-party cookies and mixed content permanently (secure by default). Cloud Backup and WebView Debugging default OFF.',
                   style: TextStyle(fontSize: 13, color: AppTheme.textMuted(context)),
                 ),
                 const SizedBox(height: 16),
@@ -839,6 +842,13 @@ class _ProjectCustomizationScreenState extends ConsumerState<ProjectCustomizatio
                   subtitle: const Text('App data (preferences, web storage) joins Android device backups.'),
                   value: _allowBackup,
                   onChanged: (val) => setState(() => _allowBackup = val),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('WebView Debugging'),
+                  subtitle: const Text('Allows Chrome DevTools inspection (WebContentsDebuggingEnabled). Keep OFF for release apps.'),
+                  value: _webContentsDebuggingEnabled,
+                  onChanged: (val) => setState(() => _webContentsDebuggingEnabled = val),
                 ),
                 // Third-party cookies & mixed content are runtime WebView
                 // settings of the website runtime — ZIP builds have no such
