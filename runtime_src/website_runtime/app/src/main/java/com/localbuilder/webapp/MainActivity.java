@@ -1580,15 +1580,11 @@ public class MainActivity extends Activity {
             }
             PendingIntent contentIntent = PendingIntent.getActivity(this, notifId, launchIntent, piFlags);
 
-            int iconRes = getApplicationInfo().icon != 0
-                    ? getApplicationInfo().icon
-                    : android.R.drawable.ic_dialog_info;
-
             Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                     ? new Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
                     : new Notification.Builder(this);
-            builder.setSmallIcon(iconRes)
-                    .setContentTitle(safeTitle)
+            NotificationIconHelper.applyIcons(this, builder);
+            builder.setContentTitle(safeTitle)
                     .setAutoCancel(true)
                     .setContentIntent(contentIntent);
             if (!safeBody.isEmpty()) {

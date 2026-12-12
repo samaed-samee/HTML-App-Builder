@@ -68,15 +68,11 @@ public class KeepAliveService extends Service {
             }
             PendingIntent pi = PendingIntent.getActivity(this, NOTIF_ID, launchIntent, piFlags);
 
-            int iconRes = getApplicationInfo().icon != 0
-                    ? getApplicationInfo().icon
-                    : android.R.drawable.ic_dialog_info;
-
             Notification.Builder b = Build.VERSION.SDK_INT >= 26
                     ? new Notification.Builder(this, CHANNEL_ID)
                     : new Notification.Builder(this);
-            b.setSmallIcon(iconRes)
-                    .setContentTitle(safeTitle)
+            NotificationIconHelper.applyIcons(this, b);
+            b.setContentTitle(safeTitle)
                     .setContentText("Notifications active")
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
