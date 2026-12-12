@@ -158,8 +158,13 @@ class JavaScriptCodeAnalyzer {
 
       // 4. Notifications & Push Messages
       final hasNotificationMatch = line.contains('Notification.requestPermission') ||
-          line.contains('new Notification(') ||
+          line.contains('new Notification') ||
           line.contains('Notification.permission') ||
+          line.contains('window.Notification') ||
+          line.contains("'Notification' in") ||
+          line.contains('"Notification" in') ||
+          line.contains('typeof Notification') ||
+          line.contains('webkitNotifications') ||
           line.contains('PushNotifications.') ||
           line.contains('LocalNotifications.') ||
           line.contains('showNotification(') ||

@@ -561,15 +561,19 @@ class NativeFeatureAnalyzer {
 
       // 24. Push Notifications & Alerts
       if (line.contains('Notification.requestPermission') ||
-          line.contains('new Notification(') ||
+          line.contains('new Notification') ||
           line.contains('Notification.permission') ||
           line.contains('window.Notification') ||
           line.contains('"Notification" in') ||
           line.contains("'Notification' in") ||
+          line.contains('typeof Notification') ||
+          line.contains('webkitNotifications') ||
           line.contains('PushNotifications.') ||
           line.contains('LocalNotifications.') ||
           line.contains('showNotification(') ||
           line.contains('pushManager.') ||
+          line.contains('PushManager') ||
+          line.contains('navigator.serviceWorker') ||
           lower.contains('push-notif') ||
           lower.contains('pushnotification')) {
         findings.add(

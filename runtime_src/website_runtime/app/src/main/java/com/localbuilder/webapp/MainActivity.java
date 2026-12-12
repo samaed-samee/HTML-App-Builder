@@ -3,6 +3,10 @@ package com.localbuilder.webapp;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -59,6 +63,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.webkit.JavascriptInterface;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 
 import org.json.JSONObject;
 
@@ -70,9 +76,11 @@ import java.io.OutputStream;
 import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Native runtime for "Website URL" APKs built by Local Web APK Builder.
@@ -95,6 +103,113 @@ public class MainActivity extends Activity {
 
     /** Window in which a second back press exits while "preserve HTML exit dialog" is on. */
     private static final long BACK_EXIT_WINDOW_MS = 2000L;
+
+    private static final String NOTIFICATION_CHANNEL_ID = "local_app_notifications";
+    private static final String NOTIFICATION_CHANNEL_NAME = "App Notifications";
+
+    /**
+     * Document-start Web Notification & ServiceWorker.showNotification polyfill.
+     * Ensures 'Notification' in window, Notification.permission, Notification.requestPermission(),
+     * new Notification(), and registration.showNotification() work in WebView on both
+     * remote Website URLs and local HTML/ZIP pages, backed by Android NotificationManager.
+     */
+    private static final String NOTIFICATION_BRIDGE_JS =
+            "(function(){"
+          + "  if(window.__lbNotificationBridgeInstalled)return;"
+          + "  window.__lbNotificationBridgeInstalled=true;"
+          + "  window.NativeApp=window.NativeApp||{};"
+          + "  window.NativeApp.permissionCallbacks=window.NativeApp.permissionCallbacks||[];"
+          + "  var _prevOnPerm=window.NativeApp.onPermissionChanged;"
+          + "  window.NativeApp.onPermissionChanged=function(){"
+          + "    if(typeof _prevOnPerm==='function'){try{_prevOnPerm();}catch(_){}}"
+          + "    var cbs=window.NativeApp.permissionCallbacks.slice();"
+          + "    window.NativeApp.permissionCallbacks=[];"
+          + "    for(var i=0;i<cbs.length;i++){try{cbs[i]();}catch(_){}}"
+          + "    try{document.dispatchEvent(new CustomEvent('permissionsupdated',{bubbles:true}));}catch(_){}"
+          + "  };"
+          + "  var explicitlyDenied=false;"
+          + "  function isGranted(){"
+          + "    try{if(window.AndroidBridge&&typeof window.AndroidBridge.isPermissionGranted==='function')return !!window.AndroidBridge.isPermissionGranted('notifications');}catch(_){}"
+          + "    return true;"
+          + "  }"
+          + "  function permState(){"
+          + "    if(isGranted()){explicitlyDenied=false;return 'granted';}"
+          + "    return explicitlyDenied?'denied':'default';"
+          + "  }"
+          + "  function requestPerm(){"
+          + "    if(isGranted()){explicitlyDenied=false;return Promise.resolve('granted');}"
+          + "    return new Promise(function(resolve){"
+          + "      var settled=false,tid;"
+          + "      function done(){"
+          + "        if(settled)return;settled=true;clearTimeout(tid);"
+          + "        document.removeEventListener('permissionsupdated',done);"
+          + "        var ok=isGranted();explicitlyDenied=!ok;resolve(ok?'granted':'denied');"
+          + "      }"
+          + "      tid=setTimeout(done,8000);"
+          + "      window.NativeApp.permissionCallbacks.push(done);"
+          + "      document.addEventListener('permissionsupdated',done,{once:true});"
+          + "      try{"
+          + "        if(window.AndroidBridge&&typeof window.AndroidBridge.requestFeaturePermission==='function'){window.AndroidBridge.requestFeaturePermission('notifications');}"
+          + "        else{done();}"
+          + "      }catch(_){done();}"
+          + "    });"
+          + "  }"
+          + "  var active=new Map();"
+          + "  function NativeNotification(title,options){"
+          + "    var o=(options&&typeof options==='object')?options:{};"
+          + "    this.title=(title===undefined||title===null)?'':String(title);"
+          + "    this.body=o.body!=null?String(o.body):'';"
+          + "    this.icon=o.icon!=null?String(o.icon):'';"
+          + "    this.tag=o.tag!=null?String(o.tag):'';"
+          + "    this.data=o.data!==undefined?o.data:null;"
+          + "    this.silent=Boolean(o.silent);"
+          + "    this.requireInteraction=Boolean(o.requireInteraction);"
+          + "    this.onclick=null;this.onshow=null;this.onclose=null;this.onerror=null;"
+          + "    this._listeners={};"
+          + "    if(this.tag)active.set(this.tag,this);"
+          + "    try{if(window.AndroidBridge&&typeof window.AndroidBridge.showNotification==='function'){window.AndroidBridge.showNotification(this.title,this.body,this.tag,this.icon);}}catch(_){}"
+          + "    var self=this;"
+          + "    setTimeout(function(){self.dispatchEvent(new Event('show'));if(typeof self.onshow==='function')try{self.onshow(new Event('show'));}catch(_){}},30);"
+          + "  }"
+          + "  NativeNotification.prototype.addEventListener=function(t,fn){if(!this._listeners[t])this._listeners[t]=[];this._listeners[t].push(fn);};"
+          + "  NativeNotification.prototype.removeEventListener=function(t,fn){var l=this._listeners[t];if(!l)return;var i=l.indexOf(fn);if(i>=0)l.splice(i,1);};"
+          + "  NativeNotification.prototype.dispatchEvent=function(ev){var l=this._listeners[ev.type];if(l)for(var i=0;i<l.length;i++){try{l[i].call(this,ev);}catch(_){}}return true;};"
+          + "  NativeNotification.prototype.close=function(){"
+          + "    if(this.tag){active.delete(this.tag);try{if(window.AndroidBridge&&typeof window.AndroidBridge.cancelNotification==='function')window.AndroidBridge.cancelNotification(this.tag);}catch(_){}}"
+          + "    var ev=new Event('close');this.dispatchEvent(ev);if(typeof this.onclose==='function')try{this.onclose(ev);}catch(_){}"
+          + "  };"
+          + "  Object.defineProperty(NativeNotification,'permission',{get:permState});"
+          + "  Object.defineProperty(NativeNotification,'maxActions',{get:function(){return 2;}});"
+          + "  NativeNotification.requestPermission=function(cb){"
+          + "    var p=requestPerm();"
+          + "    if(typeof cb==='function')p.then(function(s){try{cb(s);}catch(_){}});"
+          + "    return p;"
+          + "  };"
+          + "  try{Object.defineProperty(window,'Notification',{configurable:true,writable:true,value:NativeNotification});}catch(_){window.Notification=NativeNotification;}"
+          + "  window.__lbDispatchNotificationClick=function(tag){try{var n=tag?active.get(String(tag)):null;if(n){var ev=new Event('click');n.dispatchEvent(ev);if(typeof n.onclick==='function')n.onclick(ev);}}catch(_){}};"
+          + "  window.NativeApp.showNotification=function(title,opts){var o=(typeof opts==='string')?{body:opts}:(opts||{});return new window.Notification(title,o);};"
+          + "  try{if(!window.AndroidBridge)window.AndroidBridge={};window.AndroidBridge.showNotification=window.AndroidBridge.showNotification||function(){};}catch(_){}"
+          + "  function makeReg(scope){"
+          + "    var r={scope:scope||(window.location.origin+'/'),active:{state:'activated'},installing:null,waiting:null,"
+          + "      update:function(){return Promise.resolve(r);},unregister:function(){return Promise.resolve(true);},"
+          + "      addEventListener:function(){},removeEventListener:function(){},"
+          + "      getNotifications:function(){return Promise.resolve(Array.from(active.values()));},"
+          + "      showNotification:function(t,o){try{new window.Notification(t,o||{});return Promise.resolve();}catch(e){return Promise.reject(e);}},"
+          + "      pushManager:{permissionState:function(){return Promise.resolve(permState());},getSubscription:function(){return Promise.resolve(null);},subscribe:function(){return requestPerm().then(function(){return null;});}}"
+          + "    };return r;"
+          + "  }"
+          + "  try{if(typeof window.ServiceWorkerRegistration!=='undefined'&&window.ServiceWorkerRegistration.prototype){window.ServiceWorkerRegistration.prototype.showNotification=function(t,o){try{new window.Notification(t,o||{});return Promise.resolve();}catch(e){return Promise.reject(e);}};}}catch(_){}"
+          + "  try{"
+          + "    if(!('serviceWorker' in navigator)){"
+          + "      var fb=makeReg();"
+          + "      Object.defineProperty(navigator,'serviceWorker',{configurable:true,get:function(){return {controller:null,ready:Promise.resolve(fb),register:function(){return Promise.resolve(fb);},getRegistration:function(){return Promise.resolve(fb);},getRegistrations:function(){return Promise.resolve([fb]);},addEventListener:function(){},removeEventListener:function(){}};}});"
+          + "    }else if(window.location.hostname==='appassets.androidplatform.net'){"
+          + "      var sw=navigator.serviceWorker,fb2=null;"
+          + "      if(typeof sw.register==='function'){var oReg=sw.register.bind(sw);sw.register=function(u,o){return oReg(u,o).catch(function(){if(!fb2)fb2=makeReg();return fb2;});};}"
+          + "      if(typeof sw.getRegistration==='function'){var oGet=sw.getRegistration.bind(sw);sw.getRegistration=function(s){return oGet(s).then(function(r){return r||fb2||makeReg(s);}).catch(function(){if(!fb2)fb2=makeReg(s);return fb2;});};}"
+          + "    }"
+          + "  }catch(_){}"
+          + "})();";
 
     /**
      * Shared DOM probe: finds a visible dialog/modal, including custom markup
@@ -572,6 +687,8 @@ public class MainActivity extends Activity {
     private volatile boolean suppressPullForGesture = false;
 
     private ConnectivityManager.NetworkCallback networkCallback;
+    private final AtomicInteger notificationIdCounter = new AtomicInteger(1000);
+    private final List<String[]> pendingNotifications = new ArrayList<>();
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -929,6 +1046,25 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void showNotification(String title, String body, String tag, String iconUrl) {
+            runOnUiThread(() -> handleShowNotification(title, body, tag, iconUrl));
+        }
+
+        @JavascriptInterface
+        public void cancelNotification(String tag) {
+            if (tag == null || tag.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) {
+                        nm.cancel(tag.trim().hashCode() & 0x7fffffff);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void openEmail(String to, String subject, String body) {
             runOnUiThread(() -> {
                 try {
@@ -1205,6 +1341,120 @@ public class MainActivity extends Activity {
                         null);
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && webView != null) {
+            String tag = intent.getStringExtra("lb_notif_tag");
+            if (tag != null && !tag.isEmpty()) {
+                String safeTag = JSONObject.quote(tag);
+                webView.post(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "if(typeof window.__lbDispatchNotificationClick==='function')window.__lbDispatchNotificationClick(" + safeTag + ");",
+                                null);
+                    }
+                });
+            }
+        }
+    }
+
+    private void handleShowNotification(String title, String body, String tag, String iconUrl) {
+        if (Build.VERSION.SDK_INT >= 33
+                && !hasPermission("android.permission.POST_NOTIFICATIONS")
+                && declaredPermissions().contains("android.permission.POST_NOTIFICATIONS")) {
+            pendingNotifications.add(new String[]{title, body, tag, iconUrl});
+            requestOsFeaturePermission("notifications");
+            return;
+        }
+        postNativeNotification(title, body, tag, iconUrl);
+    }
+
+    private void flushPendingNotifications() {
+        if (pendingNotifications.isEmpty()) return;
+        if (Build.VERSION.SDK_INT >= 33 && !hasPermission("android.permission.POST_NOTIFICATIONS")) {
+            pendingNotifications.clear();
+            return;
+        }
+        List<String[]> queued = new ArrayList<>(pendingNotifications);
+        pendingNotifications.clear();
+        for (String[] item : queued) {
+            postNativeNotification(item[0], item[1], item[2], item[3]);
+        }
+    }
+
+    private void ensureNotificationChannel(NotificationManager nm) {
+        if (Build.VERSION.SDK_INT >= 26 && nm != null) {
+            NotificationChannel existing = nm.getNotificationChannel(NOTIFICATION_CHANNEL_ID);
+            if (existing == null) {
+                NotificationChannel channel = new NotificationChannel(
+                        NOTIFICATION_CHANNEL_ID,
+                        NOTIFICATION_CHANNEL_NAME,
+                        NotificationManager.IMPORTANCE_HIGH);
+                channel.setDescription("Notifications from the web application");
+                channel.enableVibration(true);
+                nm.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void postNativeNotification(String title, String body, String tag, String iconUrl) {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            ensureNotificationChannel(nm);
+
+            String appLabel = getPackageManager().getApplicationLabel(getApplicationInfo()).toString();
+            String safeTitle = (title == null || title.trim().isEmpty())
+                    ? (appLabel.isEmpty() ? "Notification" : appLabel)
+                    : title.trim();
+            String safeBody = body == null ? "" : body.trim();
+            String safeTag = tag == null ? "" : tag.trim();
+            int notifId = !safeTag.isEmpty()
+                    ? (safeTag.hashCode() & 0x7fffffff)
+                    : notificationIdCounter.getAndIncrement();
+
+            Intent launchIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (launchIntent == null) {
+                launchIntent = new Intent(this, getClass());
+            }
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            if (!safeTag.isEmpty()) {
+                launchIntent.putExtra("lb_notif_tag", safeTag);
+            }
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) {
+                piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent contentIntent = PendingIntent.getActivity(this, notifId, launchIntent, piFlags);
+
+            int iconRes = getApplicationInfo().icon != 0
+                    ? getApplicationInfo().icon
+                    : android.R.drawable.ic_dialog_info;
+
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+                    : new Notification.Builder(this);
+            builder.setSmallIcon(iconRes)
+                    .setContentTitle(safeTitle)
+                    .setAutoCancel(true)
+                    .setContentIntent(contentIntent);
+            if (!safeBody.isEmpty()) {
+                builder.setContentText(safeBody);
+                builder.setStyle(new Notification.BigTextStyle().bigText(safeBody));
+            }
+            if (Build.VERSION.SDK_INT < 26) {
+                builder.setPriority(Notification.PRIORITY_HIGH);
+                builder.setDefaults(Notification.DEFAULT_ALL);
+            }
+            nm.notify(notifId, builder.build());
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to post native notification", e);
+        }
     }
 
     /**
@@ -1541,6 +1791,13 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new ExitBridge(), "__LocalBuilderNative");
         webView.addJavascriptInterface(new AndroidBridgeInterface(), "AndroidBridge");
         webView.addJavascriptInterface(new OrientationBridgeInterface(), "__LocalBuilderOrientation");
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(
+                        webView, NOTIFICATION_BRIDGE_JS, Collections.singleton("*"));
+            }
+        } catch (Exception ignored) {
+        }
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -1774,6 +2031,7 @@ public class MainActivity extends Activity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             mainFrameFailed = false;
             backPressedTime = 0L;
+            view.evaluateJavascript(NOTIFICATION_BRIDGE_JS, null);
             if (loadingBarEnabled) {
                 loadingBar.setProgress(5);
                 loadingBar.setVisibility(View.VISIBLE);
@@ -1785,7 +2043,8 @@ public class MainActivity extends Activity {
             loadingBar.setVisibility(View.GONE);
             refreshLayout.setRefreshing(false);
             CookieManager.getInstance().flush();
-            // Wire the page's own exit dialog buttons to the native exit action.
+            // Wire Web Notification API & the page's own exit dialog buttons to native actions.
+            view.evaluateJavascript(NOTIFICATION_BRIDGE_JS, null);
             view.evaluateJavascript(EXIT_BRIDGE_JS, null);
             view.evaluateJavascript(M3_EXIT_DIALOG_JS, null);
             if (videoGesturesEnabled) {
@@ -2274,6 +2533,10 @@ public class MainActivity extends Activity {
             pendingGeoOrigin = null;
         } else if (requestCode == REQ_FEATURE_PERM) {
             notifyWebPermissionsUpdated();
+            flushPendingNotifications();
+        } else if (requestCode == REQ_STARTUP_PERMS) {
+            notifyWebPermissionsUpdated();
+            flushPendingNotifications();
         } else if (requestCode == REQ_CAMERA_CAPTURE_PERM && fileCallback != null) {
             WebChromeClient.FileChooserParams params = pendingFileChooserParams;
             boolean isVideo = pendingCameraCaptureVideo;

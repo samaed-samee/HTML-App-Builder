@@ -230,9 +230,17 @@ export default config;
     final mainActivityFile = File(p.join(javaSrcDir.path, 'MainActivity.java'));
     await mainActivityFile.writeAsString('''package ${configuration.packageId};
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
@@ -249,6 +257,10 @@ import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends BridgeActivity {
     private String displayMode = "${configuration.displayMode}";
@@ -262,6 +274,10 @@ public class MainActivity extends BridgeActivity {
     private boolean preserveHtmlExitDialog = ${configuration.preserveHtmlExitDialog};
     private boolean enableHistoryNavigation = ${configuration.enableHistoryNavigation};
     private boolean webContentsDebuggingEnabled = ${configuration.webContentsDebuggingEnabled};
+    private static final int REQ_NOTIF_PERM = 9105;
+    private static final String NOTIF_CHANNEL_ID = "local_app_notifications";
+    private final AtomicInteger notifIdCounter = new AtomicInteger(3000);
+    private final List<String[]> pendingNotifications = new ArrayList<>();
 
     /** VISIBLE when the page is currently showing its own dialog/modal. */
     private static final String DIALOG_PROBE_JS =
@@ -296,8 +312,129 @@ public class MainActivity extends BridgeActivity {
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {
                 getBridge().getWebView().addJavascriptInterface(new MediaBridge(), "__LocalBuilderNative");
+                getBridge().getWebView().addJavascriptInterface(new NotificationBridge(), "__LocalBuilderNotifications");
             }
         } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIF_PERM || hasNotifPermission()) {
+            notifyWebPermissionsUpdated();
+            flushPendingNotifications();
+        }
+    }
+
+    private boolean hasNotifPermission() {
+        if (Build.VERSION.SDK_INT < 33) return true;
+        return checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private List<String> declaredPermissionsList() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS);
+            if (info.requestedPermissions != null) return Arrays.asList(info.requestedPermissions);
+        } catch (Exception ignored) {}
+        return new ArrayList<>();
+    }
+
+    private void requestNotifPermission() {
+        if (Build.VERSION.SDK_INT < 33 || hasNotifPermission() || !declaredPermissionsList().contains("android.permission.POST_NOTIFICATIONS")) {
+            notifyWebPermissionsUpdated();
+            flushPendingNotifications();
+            return;
+        }
+        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIF_PERM);
+    }
+
+    private void notifyWebPermissionsUpdated() {
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebView wv = getBridge().getWebView();
+                wv.post(() -> wv.evaluateJavascript(
+                        "if(window.NativeApp&&typeof window.NativeApp.onPermissionChanged==='function')window.NativeApp.onPermissionChanged();",
+                        null));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void handleShowNotification(String title, String body, String tag, String iconUrl) {
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission() && declaredPermissionsList().contains("android.permission.POST_NOTIFICATIONS")) {
+            pendingNotifications.add(new String[]{title, body, tag, iconUrl});
+            requestNotifPermission();
+            return;
+        }
+        postNativeNotification(title, body, tag);
+    }
+
+    private void flushPendingNotifications() {
+        if (pendingNotifications.isEmpty() || !hasNotifPermission()) {
+            pendingNotifications.clear();
+            return;
+        }
+        List<String[]> queued = new ArrayList<>(pendingNotifications);
+        pendingNotifications.clear();
+        for (String[] item : queued) postNativeNotification(item[0], item[1], item[2]);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void postNativeNotification(String title, String body, String tag) {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(NOTIF_CHANNEL_ID) == null) {
+                NotificationChannel ch = new NotificationChannel(NOTIF_CHANNEL_ID, "App Notifications", NotificationManager.IMPORTANCE_HIGH);
+                ch.enableVibration(true);
+                nm.createNotificationChannel(ch);
+            }
+            String safeTitle = (title == null || title.trim().isEmpty()) ? "Notification" : title.trim();
+            String safeBody = body == null ? "" : body.trim();
+            String safeTag = tag == null ? "" : tag.trim();
+            int notifId = !safeTag.isEmpty() ? (safeTag.hashCode() & 0x7fffffff) : notifIdCounter.getAndIncrement();
+            Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (launch == null) launch = new Intent(this, getClass());
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getActivity(this, notifId, launch, flags);
+            int iconRes = getApplicationInfo().icon != 0 ? getApplicationInfo().icon : android.R.drawable.ic_dialog_info;
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, NOTIF_CHANNEL_ID) : new Notification.Builder(this);
+            b.setSmallIcon(iconRes).setContentTitle(safeTitle).setAutoCancel(true).setContentIntent(pi);
+            if (!safeBody.isEmpty()) {
+                b.setContentText(safeBody);
+                b.setStyle(new Notification.BigTextStyle().bigText(safeBody));
+            }
+            if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
+            nm.notify(notifId, b.build());
+        } catch (Exception ignored) {}
+    }
+
+    public class NotificationBridge {
+        @JavascriptInterface
+        public void showNotification(String title, String body, String tag, String iconUrl) {
+            runOnUiThread(() -> handleShowNotification(title, body, tag, iconUrl));
+        }
+
+        @JavascriptInterface
+        public void cancelNotification(String tag) {
+            if (tag == null || tag.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) nm.cancel(tag.trim().hashCode() & 0x7fffffff);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public boolean isNotificationPermissionGranted() {
+            return hasNotifPermission();
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> requestNotifPermission());
+        }
     }
 
     public class MediaBridge {

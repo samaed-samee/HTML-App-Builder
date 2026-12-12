@@ -1241,51 +1241,108 @@ class NativeBridgeScript {
     };
   };
 
-  // 12. NOTIFICATION API & IN-APP BANNER POLYFILL
-  if (typeof window.Notification === 'undefined') {
-    class NativeNotification extends EventTarget {
-      constructor(title, options = {}) {
-        super();
-        this.title = title;
-        this.body = options.body || '';
-        this.icon = options.icon || '';
-        this.tag = options.tag || '';
+  // 12. NOTIFICATION API, SERVICE WORKER & NATIVE ANDROID NOTIFICATION BRIDGE
+  (function() {
+    if (window.__lbNotificationBridgeInstalled) return;
+    window.__lbNotificationBridgeInstalled = true;
 
-        console.log('[NativeBridge] Notification created:', title, options);
-
-        if (hasAndroidBridge && typeof window.AndroidBridge.showToast === 'function') {
-          window.AndroidBridge.showToast(this.body ? `${this.title}: ${this.body}` : this.title);
+    const lbNotif = window.__LocalBuilderNotifications;
+    if (lbNotif && typeof lbNotif.showNotification === 'function') {
+      try {
+        if (!window.AndroidBridge) window.AndroidBridge = {};
+        if (typeof window.AndroidBridge.showNotification !== 'function') {
+          window.AndroidBridge.showNotification = function(title, body, tag, icon) {
+            lbNotif.showNotification(title, body, tag, icon);
+          };
         }
-
-        if (typeof navigator.vibrate === 'function') {
-          navigator.vibrate([40, 60, 40]);
+        if (typeof window.AndroidBridge.cancelNotification !== 'function' &&
+            typeof lbNotif.cancelNotification === 'function') {
+          window.AndroidBridge.cancelNotification = function(tag) {
+            lbNotif.cancelNotification(tag);
+          };
         }
+      } catch (_) {}
+    }
 
-        showInAppNotificationBanner(this.title, this.body, this.icon);
+    function hasNativeNotifBridge() {
+      return !!(
+        (window.__LocalBuilderNotifications &&
+          typeof window.__LocalBuilderNotifications.showNotification === 'function') ||
+        (window.AndroidBridge &&
+          typeof window.AndroidBridge.showNotification === 'function')
+      );
+    }
 
-        setTimeout(() => {
-          const ev = new Event('show');
-          this.dispatchEvent(ev);
-          if (typeof this.onshow === 'function') this.onshow(ev);
-        }, 50);
+    function checkNativeNotifGranted() {
+      try {
+        if (window.__LocalBuilderNotifications &&
+            typeof window.__LocalBuilderNotifications.isNotificationPermissionGranted === 'function') {
+          return !!window.__LocalBuilderNotifications.isNotificationPermissionGranted();
+        }
+        if (window.AndroidBridge &&
+            typeof window.AndroidBridge.isPermissionGranted === 'function') {
+          return !!window.AndroidBridge.isPermissionGranted('notifications');
+        }
+      } catch (_) {}
+      return true;
+    }
+
+    let explicitlyDenied = false;
+
+    function getNotifPermissionState() {
+      if (hasNativeNotifBridge() || hasAndroidBridge) {
+        if (checkNativeNotifGranted()) {
+          explicitlyDenied = false;
+          return 'granted';
+        }
+        return explicitlyDenied ? 'denied' : 'default';
       }
+      return window.__nativeNotificationPermission || 'granted';
+    }
 
-      close() {
-        const ev = new Event('close');
-        this.dispatchEvent(ev);
-        if (typeof this.onclose === 'function') this.onclose(ev);
-      }
-
-      static get permission() {
-        return window.__nativeNotificationPermission || 'granted';
-      }
-
-      static requestPermission(callback) {
+    function requestNativeNotifPermission() {
+      if (!hasNativeNotifBridge() && !hasAndroidBridge) {
         window.__nativeNotificationPermission = 'granted';
-        if (typeof callback === 'function') callback('granted');
         return Promise.resolve('granted');
       }
+      if (checkNativeNotifGranted()) {
+        explicitlyDenied = false;
+        return Promise.resolve('granted');
+      }
+      return new Promise(function(resolve) {
+        let settled = false;
+        let timeoutId;
+        const finish = function() {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
+          document.removeEventListener('permissionsupdated', finish);
+          const ok = checkNativeNotifGranted();
+          explicitlyDenied = !ok;
+          resolve(ok ? 'granted' : 'denied');
+        };
+        timeoutId = setTimeout(finish, 8000);
+        if (window.NativeApp && Array.isArray(window.NativeApp.permissionCallbacks)) {
+          window.NativeApp.permissionCallbacks.push(finish);
+        }
+        document.addEventListener('permissionsupdated', finish, { once: true });
+        try {
+          if (window.__LocalBuilderNotifications &&
+              typeof window.__LocalBuilderNotifications.requestNotificationPermission === 'function') {
+            window.__LocalBuilderNotifications.requestNotificationPermission();
+          } else if (window.AndroidBridge &&
+              typeof window.AndroidBridge.requestFeaturePermission === 'function') {
+            window.AndroidBridge.requestFeaturePermission('notifications');
+          } else {
+            finish();
+          }
+        } catch (_) {
+          finish();
+        }
+      });
     }
+
+    const activeNotifications = new Map();
 
     function showInAppNotificationBanner(title, body, iconUrl) {
       const bannerId = '__native_notif_banner__';
@@ -1307,7 +1364,8 @@ class NativeBridgeScript {
         <button id="__notif_dismiss__" style="background:none;border:none;color:#64748b;font-size:16px;cursor:pointer;padding:4px;">✕</button>
       `;
 
-      document.body.appendChild(banner);
+      const host = document.body || document.documentElement;
+      if (host) host.appendChild(banner);
 
       const dismissBtn = document.getElementById('__notif_dismiss__');
       if (dismissBtn) dismissBtn.onclick = () => banner.remove();
@@ -1321,8 +1379,256 @@ class NativeBridgeScript {
       }, 5000);
     }
 
-    window.Notification = NativeNotification;
-  }
+    function dispatchNativeNotification(title, body, tag, icon) {
+      if (window.__LocalBuilderNotifications &&
+          typeof window.__LocalBuilderNotifications.showNotification === 'function') {
+        window.__LocalBuilderNotifications.showNotification(title, body, tag, icon);
+        return true;
+      }
+      if (window.AndroidBridge &&
+          typeof window.AndroidBridge.showNotification === 'function') {
+        window.AndroidBridge.showNotification(title, body, tag, icon);
+        return true;
+      }
+      return false;
+    }
+
+    if (typeof window.Notification === 'undefined' || hasNativeNotifBridge() || hasAndroidBridge) {
+      class NativeNotification extends EventTarget {
+        constructor(title, options = {}) {
+          super();
+          const opts = (options && typeof options === 'object') ? options : {};
+          this.title = title == null ? '' : String(title);
+          this.body = opts.body != null ? String(opts.body) : '';
+          this.icon = opts.icon != null ? String(opts.icon) : '';
+          this.tag = opts.tag != null ? String(opts.tag) : '';
+          this.data = opts.data !== undefined ? opts.data : null;
+          this.silent = Boolean(opts.silent);
+          this.requireInteraction = Boolean(opts.requireInteraction);
+          this.onclick = null;
+          this.onshow = null;
+          this.onclose = null;
+          this.onerror = null;
+
+          if (this.tag) {
+            activeNotifications.set(this.tag, this);
+          }
+
+          console.log('[NativeBridge] Notification created:', this.title, opts);
+
+          const sentNative = dispatchNativeNotification(this.title, this.body, this.tag, this.icon);
+          if (!sentNative) {
+            if (hasAndroidBridge && typeof window.AndroidBridge.showToast === 'function') {
+              window.AndroidBridge.showToast(this.body ? `${this.title}: ${this.body}` : this.title);
+            }
+            if (!this.silent && typeof navigator.vibrate === 'function') {
+              navigator.vibrate([40, 60, 40]);
+            }
+            showInAppNotificationBanner(this.title, this.body, this.icon);
+          }
+
+          setTimeout(() => {
+            const ev = new Event('show');
+            this.dispatchEvent(ev);
+            if (typeof this.onshow === 'function') this.onshow(ev);
+          }, 50);
+        }
+
+        close() {
+          if (this.tag) {
+            activeNotifications.delete(this.tag);
+            try {
+              if (window.__LocalBuilderNotifications &&
+                  typeof window.__LocalBuilderNotifications.cancelNotification === 'function') {
+                window.__LocalBuilderNotifications.cancelNotification(this.tag);
+              } else if (window.AndroidBridge &&
+                  typeof window.AndroidBridge.cancelNotification === 'function') {
+                window.AndroidBridge.cancelNotification(this.tag);
+              }
+            } catch (_) {}
+          }
+          const ev = new Event('close');
+          this.dispatchEvent(ev);
+          if (typeof this.onclose === 'function') this.onclose(ev);
+        }
+
+        static get permission() {
+          return getNotifPermissionState();
+        }
+
+        static get maxActions() {
+          return 2;
+        }
+
+        static requestPermission(callback) {
+          const p = requestNativeNotifPermission();
+          if (typeof callback === 'function') {
+            p.then(function(state) {
+              try { callback(state); } catch (_) {}
+            });
+          }
+          return p;
+        }
+      }
+
+      try {
+        Object.defineProperty(window, 'Notification', {
+          configurable: true,
+          writable: true,
+          value: NativeNotification,
+        });
+      } catch (_) {
+        window.Notification = NativeNotification;
+      }
+    }
+
+    window.__lbDispatchNotificationClick = function(tag) {
+      try {
+        const n = tag ? activeNotifications.get(String(tag)) : null;
+        if (n) {
+          const ev = new Event('click');
+          n.dispatchEvent(ev);
+          if (typeof n.onclick === 'function') n.onclick(ev);
+        }
+      } catch (_) {}
+    };
+
+    function createFallbackRegistration(scopeUrl) {
+      const reg = {
+        scope: scopeUrl || (window.location.origin + '/'),
+        active: { state: 'activated' },
+        installing: null,
+        waiting: null,
+        update: function() { return Promise.resolve(reg); },
+        unregister: function() { return Promise.resolve(true); },
+        addEventListener: function() {},
+        removeEventListener: function() {},
+        getNotifications: function() { return Promise.resolve(Array.from(activeNotifications.values())); },
+        showNotification: function(title, options) {
+          try {
+            new window.Notification(title, options || {});
+            return Promise.resolve();
+          } catch (err) {
+            return Promise.reject(err);
+          }
+        },
+        pushManager: {
+          permissionState: function() { return Promise.resolve(getNotifPermissionState()); },
+          getSubscription: function() { return Promise.resolve(null); },
+          subscribe: function() {
+            return requestNativeNotifPermission().then(function() { return null; });
+          }
+        }
+      };
+      return reg;
+    }
+
+    try {
+      if (typeof window.ServiceWorkerRegistration !== 'undefined' &&
+          window.ServiceWorkerRegistration.prototype) {
+        window.ServiceWorkerRegistration.prototype.showNotification = function(title, options) {
+          try {
+            new window.Notification(title, options || {});
+            return Promise.resolve();
+          } catch (err) {
+            return Promise.reject(err);
+          }
+        };
+      }
+    } catch (_) {}
+
+    try {
+      if (!('serviceWorker' in navigator)) {
+        const fallbackReg = createFallbackRegistration();
+        const swShim = {
+          controller: null,
+          ready: Promise.resolve(fallbackReg),
+          register: function() { return Promise.resolve(fallbackReg); },
+          getRegistration: function() { return Promise.resolve(fallbackReg); },
+          getRegistrations: function() { return Promise.resolve([fallbackReg]); },
+          addEventListener: function() {},
+          removeEventListener: function() {},
+        };
+        Object.defineProperty(navigator, 'serviceWorker', {
+          configurable: true,
+          get: function() { return swShim; }
+        });
+      } else if (window.location.hostname === 'appassets.androidplatform.net') {
+        const sw = navigator.serviceWorker;
+        const origRegister = typeof sw.register === 'function' ? sw.register.bind(sw) : null;
+        const origGetReg = typeof sw.getRegistration === 'function' ? sw.getRegistration.bind(sw) : null;
+        let fallbackReg = null;
+        if (origRegister) {
+          sw.register = function(scriptURL, options) {
+            return origRegister(scriptURL, options).catch(function() {
+              if (!fallbackReg) fallbackReg = createFallbackRegistration();
+              return fallbackReg;
+            });
+          };
+        }
+        if (origGetReg) {
+          sw.getRegistration = function(scope) {
+            return origGetReg(scope).then(function(r) {
+              return r || fallbackReg || createFallbackRegistration(scope);
+            }).catch(function() {
+              if (!fallbackReg) fallbackReg = createFallbackRegistration(scope);
+              return fallbackReg;
+            });
+          };
+        }
+        try {
+          const origReadyDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(sw), 'ready') ||
+              Object.getOwnPropertyDescriptor(sw, 'ready');
+          if (origReadyDesc && origReadyDesc.get) {
+            Object.defineProperty(sw, 'ready', {
+              configurable: true,
+              get: function() {
+                const nativeReady = origReadyDesc.get.call(sw);
+                return Promise.race([
+                  nativeReady,
+                  new Promise(function(resolve) {
+                    setTimeout(function() {
+                      if (!fallbackReg) fallbackReg = createFallbackRegistration();
+                      resolve(fallbackReg);
+                    }, 350);
+                  })
+                ]);
+              }
+            });
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    try {
+      if (window.Capacitor && window.Capacitor.Plugins && !window.Capacitor.Plugins.LocalNotifications) {
+        window.Capacitor.Plugins.LocalNotifications = {
+          checkPermissions: function() {
+            const p = getNotifPermissionState();
+            return Promise.resolve({ display: p === 'default' ? 'prompt' : p });
+          },
+          requestPermissions: function() {
+            return requestNativeNotifPermission().then(function(p) {
+              return { display: p };
+            });
+          },
+          schedule: function(opts) {
+            const list = (opts && Array.isArray(opts.notifications)) ? opts.notifications : [];
+            const ids = [];
+            list.forEach(function(item) {
+              const id = item && item.id != null ? item.id : Math.floor(Math.random() * 100000);
+              ids.push({ id: id });
+              new window.Notification((item && item.title) || document.title || 'Notification', {
+                body: (item && item.body) || '',
+                tag: String(id),
+              });
+            });
+            return Promise.resolve({ notifications: ids });
+          }
+        };
+      }
+    } catch (_) {}
+  })();
 
   // 13. FILE SYSTEM ACCESS API POLYFILL (showOpenFilePicker)
   if (typeof window.showOpenFilePicker !== 'function') {
@@ -1521,6 +1827,12 @@ class NativeBridgeScript {
       } else {
         console.log('[NativeToast]', message);
       }
+    },
+    showNotification: function(title, optionsOrBody) {
+      const opts = (typeof optionsOrBody === 'string')
+          ? { body: optionsOrBody }
+          : (optionsOrBody || {});
+      return new window.Notification(title, opts);
     },
     checkPermission: function(feature) {
       if (hasAndroidBridge && typeof window.AndroidBridge.checkPermissionStatus === 'function') {

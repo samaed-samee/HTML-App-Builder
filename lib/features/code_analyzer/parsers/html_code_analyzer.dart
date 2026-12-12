@@ -177,8 +177,13 @@ class HtmlCodeAnalyzer {
         );
       }
 
-      // 7. Notification UI triggers
-      if (lower.contains('push-notif') || lower.contains('notification') || lower.contains('notify-btn')) {
+      // 7. Notification UI triggers & inline Notification/Push scripts
+      if (lower.contains('push-notif') ||
+          lower.contains('notification') ||
+          lower.contains('notify-btn') ||
+          lower.contains('shownotification') ||
+          lower.contains('pushmanager') ||
+          lower.contains('serviceworker')) {
         findings.add(
           DetectedApiFinding(
             featureName: 'Notifications',
