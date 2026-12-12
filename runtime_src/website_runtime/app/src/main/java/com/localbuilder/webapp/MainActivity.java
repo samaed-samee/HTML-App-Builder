@@ -167,6 +167,7 @@ public class MainActivity extends Activity {
           + "    this.onclick=null;this.onshow=null;this.onclose=null;this.onerror=null;"
           + "    this._listeners={};"
           + "    if(this.tag)active.set(this.tag,this);"
+          + "    try{if(typeof window.__lbMarkNotifEngaged==='function')window.__lbMarkNotifEngaged();}catch(_){}"
           + "    try{if(window.AndroidBridge&&typeof window.AndroidBridge.showNotification==='function'){window.AndroidBridge.showNotification(this.title,this.body,this.tag,this.icon);}}catch(_){}"
           + "    var self=this;"
           + "    setTimeout(function(){self.dispatchEvent(new Event('show'));if(typeof self.onshow==='function')try{self.onshow(new Event('show'));}catch(_){}},30);"
@@ -188,6 +189,56 @@ public class MainActivity extends Activity {
           + "  try{Object.defineProperty(window,'Notification',{configurable:true,writable:true,value:NativeNotification});}catch(_){window.Notification=NativeNotification;}"
           + "  window.__lbDispatchNotificationClick=function(tag){try{var n=tag?active.get(String(tag)):null;if(n){var ev=new Event('click');n.dispatchEvent(ev);if(typeof n.onclick==='function')n.onclick(ev);}}catch(_){}};"
           + "  window.NativeApp.showNotification=function(title,opts){var o=(typeof opts==='string')?{body:opts}:(opts||{});return new window.Notification(title,o);};"
+          + "  window.__lbAppInBackground=false;"
+          + "  try{"
+          + "    var _hd=Object.getOwnPropertyDescriptor(Document.prototype,'hidden')||Object.getOwnPropertyDescriptor(document,'hidden');"
+          + "    var _vd=Object.getOwnPropertyDescriptor(Document.prototype,'visibilityState')||Object.getOwnPropertyDescriptor(document,'visibilityState');"
+          + "    Object.defineProperty(document,'hidden',{configurable:true,get:function(){return !!window.__lbAppInBackground||Boolean(_hd&&_hd.get?_hd.get.call(document):false);}});"
+          + "    Object.defineProperty(document,'visibilityState',{configurable:true,get:function(){return (window.__lbAppInBackground||(_vd&&_vd.get&&_vd.get.call(document)==='hidden'))?'hidden':'visible';}});"
+          + "  }catch(_){}"
+          + "  window.__lbSetAppBackground=function(bg){"
+          + "    var b=!!bg,changed=(window.__lbAppInBackground!==b);"
+          + "    window.__lbAppInBackground=b;"
+          + "    try{document.dispatchEvent(new CustomEvent('lbvisibilitychange',{detail:{hidden:b}}));}catch(_){}"
+          + "    if(changed){try{document.dispatchEvent(new Event('visibilitychange'));}catch(_){}}"
+          + "  };"
+          + "  window.NativeApp.isAppInBackground=function(){try{if(window.AndroidBridge&&typeof window.AndroidBridge.isAppInBackground==='function')return !!window.AndroidBridge.isAppInBackground();}catch(_){}return !!window.__lbAppInBackground;};"
+          + "  window.NativeApp.setBackgroundKeepAlive=function(on){try{if(window.AndroidBridge&&typeof window.AndroidBridge.setBackgroundKeepAlive==='function')window.AndroidBridge.setBackgroundKeepAlive(!!on);}catch(_){}};"
+          + "  try{if(!window.__lbRealtimeWrapped){"
+          + "    window.__lbRealtimeWrapped=true;"
+          + "    var openRt=0,dropTimer=null,notifEngaged=false;"
+          + "    function syncAutoKA(){try{if(window.AndroidBridge&&typeof window.AndroidBridge.setAutoKeepAlive==='function')window.AndroidBridge.setAutoKeepAlive(openRt>0||notifEngaged);}catch(_){}}"
+          + "    function bumpRt(){openRt++;if(dropTimer){clearTimeout(dropTimer);dropTimer=null;}syncAutoKA();}"
+          + "    function dropRt(){openRt=Math.max(0,openRt-1);if(openRt===0){if(dropTimer)clearTimeout(dropTimer);dropTimer=setTimeout(syncAutoKA,4000);}}"
+          + "    window.__lbMarkNotifEngaged=function(){notifEngaged=true;syncAutoKA();};"
+          + "    if(typeof window.WebSocket==='function'){"
+          + "      var OrigWS=window.WebSocket;"
+          + "      function WrappedWS(u,p){"
+          + "        var ws=p!==undefined?new OrigWS(u,p):new OrigWS(u),counted=false;"
+          + "        ws.addEventListener('open',function(){if(!counted){counted=true;bumpRt();}});"
+          + "        function dec(){if(counted){counted=false;dropRt();}}"
+          + "        ws.addEventListener('close',dec);ws.addEventListener('error',dec);"
+          + "        return ws;"
+          + "      }"
+          + "      WrappedWS.prototype=OrigWS.prototype;"
+          + "      WrappedWS.CONNECTING=OrigWS.CONNECTING;WrappedWS.OPEN=OrigWS.OPEN;WrappedWS.CLOSING=OrigWS.CLOSING;WrappedWS.CLOSED=OrigWS.CLOSED;"
+          + "      window.WebSocket=WrappedWS;"
+          + "    }"
+          + "    if(typeof window.EventSource==='function'){"
+          + "      var OrigES=window.EventSource;"
+          + "      function WrappedES(u,o){"
+          + "        var es=o!==undefined?new OrigES(u,o):new OrigES(u),counted=false;"
+          + "        es.addEventListener('open',function(){if(!counted){counted=true;bumpRt();}});"
+          + "        es.addEventListener('error',function(){if(counted&&es.readyState===OrigES.CLOSED){counted=false;dropRt();}});"
+          + "        var _origClose=es.close.bind(es);"
+          + "        es.close=function(){if(counted){counted=false;dropRt();}return _origClose();};"
+          + "        return es;"
+          + "      }"
+          + "      WrappedES.prototype=OrigES.prototype;"
+          + "      WrappedES.CONNECTING=OrigES.CONNECTING;WrappedES.OPEN=OrigES.OPEN;WrappedES.CLOSED=OrigES.CLOSED;"
+          + "      window.EventSource=WrappedES;"
+          + "    }"
+          + "  }}catch(_){}"
           + "  try{if(!window.AndroidBridge)window.AndroidBridge={};window.AndroidBridge.showNotification=window.AndroidBridge.showNotification||function(){};}catch(_){}"
           + "  function makeReg(scope){"
           + "    var r={scope:scope||(window.location.origin+'/'),active:{state:'activated'},installing:null,waiting:null,"
@@ -685,6 +736,11 @@ public class MainActivity extends Activity {
     private WebChromeClient.FileChooserParams pendingFileChooserParams;
     private volatile long explicitCaptureTimestamp = 0L;
     private volatile boolean suppressPullForGesture = false;
+    private volatile boolean backgroundKeepAlive = false;
+    private volatile boolean hasExplicitKeepAlive = false;
+    private volatile boolean autoWsKeepAlive = false;
+    private volatile boolean appInBackground = false;
+    private volatile boolean keepAliveServiceRunning = false;
 
     private ConnectivityManager.NetworkCallback networkCallback;
     private final AtomicInteger notificationIdCounter = new AtomicInteger(1000);
@@ -717,18 +773,50 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.onResume();
+        appInBackground = false;
+        stopKeepAliveService();
+        if (webView != null) {
+            webView.onResume();
+            webView.resumeTimers();
+            webView.evaluateJavascript(
+                    "if(typeof window.__lbSetAppBackground==='function')window.__lbSetAppBackground(false);else{window.__lbAppInBackground=false;try{document.dispatchEvent(new CustomEvent('lbvisibilitychange',{detail:{hidden:false}}));}catch(_){}}",
+                    null);
+        }
+        updateKeepAliveService();
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Pre-arm KeepAliveService while Activity still holds TOP foreground state on Home/Recents tap
+        updateKeepAliveServiceStateOnly();
+        if (backgroundKeepAlive && declaredPermissions().contains("android.permission.FOREGROUND_SERVICE")
+                && !isFinishing() && !isDestroyed()) {
+            startKeepAliveService();
+        }
     }
 
     @Override
     protected void onPause() {
-        if (webView != null) webView.onPause();
+        appInBackground = true;
+        updateKeepAliveService();
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "if(typeof window.__lbSetAppBackground==='function')window.__lbSetAppBackground(true);else{window.__lbAppInBackground=true;try{document.dispatchEvent(new CustomEvent('lbvisibilitychange',{detail:{hidden:true}}));}catch(_){}}",
+                    null);
+            if (!backgroundKeepAlive) {
+                webView.onPause();
+            } else {
+                webView.resumeTimers();
+            }
+        }
         CookieManager.getInstance().flush();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        stopKeepAliveService();
         unregisterNetworkCallback();
         if (webView != null) {
             webView.stopLoading();
@@ -1211,6 +1299,23 @@ public class MainActivity extends Activity {
         public void setGestureActive(boolean active) {
             suppressPullForGesture = active;
         }
+
+        @JavascriptInterface
+        public void setBackgroundKeepAlive(boolean enabled) {
+            hasExplicitKeepAlive = enabled;
+            runOnUiThread(() -> updateKeepAliveService());
+        }
+
+        @JavascriptInterface
+        public void setAutoKeepAlive(boolean enabled) {
+            autoWsKeepAlive = enabled;
+            runOnUiThread(() -> updateKeepAliveService());
+        }
+
+        @JavascriptInterface
+        public boolean isAppInBackground() {
+            return appInBackground;
+        }
     }
 
     /** Exposes screen orientation lock/unlock and fullscreen orientation hint as window.__LocalBuilderOrientation. */
@@ -1330,6 +1435,49 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void updateKeepAliveServiceStateOnly() {
+        boolean notifOk = Build.VERSION.SDK_INT < 33 || hasPermission("android.permission.POST_NOTIFICATIONS");
+        backgroundKeepAlive = (hasExplicitKeepAlive || autoWsKeepAlive) && notifOk;
+    }
+
+    private void updateKeepAliveService() {
+        updateKeepAliveServiceStateOnly();
+        boolean canStartService = declaredPermissions().contains("android.permission.FOREGROUND_SERVICE");
+        // Show the KeepAlive foreground notification ONLY while minimized (never while app is open on screen)
+        if (appInBackground && backgroundKeepAlive && canStartService && !isFinishing() && !isDestroyed()) {
+            startKeepAliveService();
+        } else {
+            stopKeepAliveService();
+        }
+    }
+
+    private void startKeepAliveService() {
+        if (keepAliveServiceRunning) return;
+        try {
+            Intent svc = new Intent(this, KeepAliveService.class);
+            svc.setAction(KeepAliveService.ACTION_START);
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+            keepAliveServiceRunning = true;
+        } catch (Exception e) {
+            keepAliveServiceRunning = false;
+        }
+    }
+
+    private void stopKeepAliveService() {
+        boolean wasRunning = keepAliveServiceRunning;
+        keepAliveServiceRunning = false;
+        try {
+            if (wasRunning) stopService(new Intent(this, KeepAliveService.class));
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(KeepAliveService.NOTIF_ID);
+        } catch (Exception ignored) {
+        }
     }
 
     private void notifyWebPermissionsUpdated() {
@@ -2534,9 +2682,11 @@ public class MainActivity extends Activity {
         } else if (requestCode == REQ_FEATURE_PERM) {
             notifyWebPermissionsUpdated();
             flushPendingNotifications();
+            updateKeepAliveService();
         } else if (requestCode == REQ_STARTUP_PERMS) {
             notifyWebPermissionsUpdated();
             flushPendingNotifications();
+            updateKeepAliveService();
         } else if (requestCode == REQ_CAMERA_CAPTURE_PERM && fileCallback != null) {
             WebChromeClient.FileChooserParams params = pendingFileChooserParams;
             boolean isVideo = pendingCameraCaptureVideo;

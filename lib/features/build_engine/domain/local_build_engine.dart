@@ -397,10 +397,12 @@ class LocalBuildEngine {
                 mergedPermissions.add('android.permission.USE_FINGERPRINT');
               }
 
-              // Ensure Push Notifications include Wake Lock and Vibration
+              // Ensure Push Notifications include Wake Lock, Vibration, and Foreground Keep-Alive
               if (mergedPermissions.contains('android.permission.POST_NOTIFICATIONS')) {
                 mergedPermissions.add('android.permission.WAKE_LOCK');
                 mergedPermissions.add('android.permission.VIBRATE');
+                mergedPermissions.add('android.permission.FOREGROUND_SERVICE');
+                mergedPermissions.add('android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING');
               }
 
               // Website URL projects always need INTERNET + NETWORK_STATE
@@ -416,6 +418,8 @@ class LocalBuildEngine {
                   'android.permission.POST_NOTIFICATIONS',
                   'android.permission.WAKE_LOCK',
                   'android.permission.VIBRATE',
+                  'android.permission.FOREGROUND_SERVICE',
+                  'android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING',
                 ]);
               }
 
@@ -518,6 +522,8 @@ class LocalBuildEngine {
             'android.permission.ACCESS_COARSE_LOCATION': 'Location: Needed for approximate location services.',
             'android.permission.POST_NOTIFICATIONS': 'Notifications: Needed to deliver important updates and push alerts.',
             'android.permission.WAKE_LOCK': 'Wake Lock: Needed for incoming push notification wake-up.',
+            'android.permission.FOREGROUND_SERVICE': 'Background Service: Keeps live rooms and notifications active while minimized.',
+            'android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING': 'Background Messaging: Required on Android 14+ for background alerts.',
             'android.permission.VIBRATE': 'Vibration: Needed for notification and haptic vibration.',
             'android.permission.USE_BIOMETRIC': 'Biometrics: Needed for secure fingerprint and face authentication.',
             'android.permission.USE_FINGERPRINT': 'Fingerprint: Needed for legacy fingerprint sensor authentication.',

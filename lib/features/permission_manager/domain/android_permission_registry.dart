@@ -170,6 +170,22 @@ class AndroidPermissionRegistry {
       minSdk: 1,
       description: 'Allows using PowerManager WakeLocks to keep processor awake for push notifications.',
     ),
+    'android.permission.FOREGROUND_SERVICE': AndroidPermissionMeta(
+      permission: 'android.permission.FOREGROUND_SERVICE',
+      label: 'Background Connection Service',
+      category: 'Notifications',
+      isDangerous: false,
+      minSdk: 28,
+      description: 'Keeps live rooms and real-time notifications active while the app is minimized.',
+    ),
+    'android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING': AndroidPermissionMeta(
+      permission: 'android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING',
+      label: 'Background Messaging Keep-Alive',
+      category: 'Notifications',
+      isDangerous: false,
+      minSdk: 34,
+      description: 'Required on Android 14+ to keep real-time messaging notifications working while minimized.',
+    ),
     'android.permission.BLUETOOTH_SCAN': AndroidPermissionMeta(
       permission: 'android.permission.BLUETOOTH_SCAN',
       label: 'Bluetooth Scanning',
