@@ -75,14 +75,15 @@ final allBuildsProvider = FutureProvider<List<BuildRecord>>((ref) async {
 });
 
 // Settings & Preferences State
-class ThemeModeNotifier extends StateNotifier<ThemeMode> {
-  ThemeModeNotifier() : super(ThemeMode.dark);
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() => ThemeMode.dark;
 
   void setThemeMode(ThemeMode mode) => state = mode;
   void toggle() => state = state == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
 }
 
-final themeModeProvider = StateNotifierProvider<ThemeModeNotifier, ThemeMode>((ref) {
-  return ThemeModeNotifier();
-});
+final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
+  ThemeModeNotifier.new,
+);
 
